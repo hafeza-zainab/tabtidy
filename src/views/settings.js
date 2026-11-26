@@ -1,16 +1,24 @@
-import { exportCSV, exportJSON, importJSON } from '../ledger/store.js'
+import { exportCSV, exportJSON, getSettings, importJSON, saveSettings } from '../ledger/store.js'
+import { TRANSACTION_SCHEMA } from '../ai/parseNote.js'
 
 export function renderSettingsView() {
+  const privateMode = getSettings().privateMode === true
   return `
     <section class="page-heading">
       <p class="eyebrow">YOUR WORKSPACE</p><h1>Make it yours.</h1>
       <p class="page-intro">Manage privacy and move a copy of your local TabTidy records.</p>
     </section>
     <section class="settings-card card">
+      <p class="setup-label">PRIVACY</p><h2>Private mode</h2>
+      <label class="private-toggle"><input id="private-mode-toggle" type="checkbox" ${privateMode ? 'checked' : ''}><span>Keep all AI requests on this device</span></label>
+      <p id="private-mode-explanation" class="muted">${privateMode ? 'Private mode is on. Cloud actions are disabled; parsing uses ONLY_ON_DEVICE.' : 'When enabled, every AI request uses ONLY_ON_DEVICE and cloud actions are disabled.'}</p>
+    </section>
+    <section class="settings-card card">
       <p class="setup-label">GEMINI CONNECTION</p><h2>Firebase AI Logic</h2>
       <p class="muted">Test the cloud connection when your Firebase App Check setup is ready.</p>
-      <button class="button button-primary" id="gemini-test" type="button">Test connection</button>
-      <p id="gemini-result" class="muted" role="status" aria-live="polite">Ready to send a small test prompt.</p>
+      <div class="button-row"><button class="button button-primary" id="gemini-test" type="button" ${privateMode ? 'disabled' : ''}>Test connection</button><button class="button button-secondary" id="warmup-device" type="button">Prepare on-device model</button></div>
+      <p id="gemini-result" class="muted" role="status" aria-live="polite">${privateMode ? 'Cloud test disabled while Private mode is on.' : 'Ready to send a small test prompt.'}</p>
+      <p id="warmup-result" class="muted" role="status" aria-live="polite"></p>
     </section>
     <section class="settings-card card">
       <p class="setup-label">YOUR DATA</p><h2>Export and import</h2>
@@ -31,7 +39,33 @@ function downloadFile(contents, filename, mimeType) {
   URL.revokeObjectURL(url)
 }
 
-export function bindSettingsView(root) {
+export function bindSettingsView(root, { initDeviceModel, toAIErrorMessage }) {
+  const privateToggle = root.querySelector('#private-mode-toggle')
+  privateToggle.addEventListener('change', () => {
+    saveSettings({ privateMode: privateToggle.checked })
+    const enabled = privateToggle.checked
+    root.querySelector('#private-mode-explanation').textContent = enabled
+      ? 'Private mode is on. Cloud actions are disabled; parsing uses ONLY_ON_DEVICE.'
+      : 'Private mode is off. Cloud actions can run after the privacy preview and App Check approval.'
+    root.querySelector('#gemini-test').disabled = enabled
+    root.querySelector('#gemini-result').textContent = enabled ? 'Cloud test disabled while Private mode is on.' : 'Ready to send a small test prompt.'
+  })
+  const warmupButton = root.querySelector('#warmup-device')
+  const warmupStatus = root.querySelector('#warmup-result')
+  warmupButton.addEventListener('click', async () => {
+    warmupButton.disabled = true
+    warmupStatus.textContent = 'Preparing Chrome’s on-device model. The first download can take a while.'
+    try {
+      await initDeviceModel({ schema: TRANSACTION_SCHEMA, onProgress: (progress) => {
+        warmupStatus.textContent = `Preparing on-device model: ${Math.round(progress * 100)}%`
+      } })
+      warmupStatus.textContent = 'On-device model is ready for note parsing.'
+    } catch (error) {
+      warmupStatus.textContent = toAIErrorMessage(error)
+    } finally {
+      warmupButton.disabled = false
+    }
+  })
   root.querySelector('#export-json').addEventListener('click', () => {
     downloadFile(exportJSON(), `tabtidy-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json')
   })

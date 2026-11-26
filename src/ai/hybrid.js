@@ -1,6 +1,9 @@
 import { ai } from '../firebase.js'
 import { getGenerativeModel, InferenceMode } from 'firebase/ai'
 import { getAIErrorStatus, toAIErrorMessage } from './errors.js'
+import { getSettings } from '../ledger/store.js'
+import { recordAIRequest, recordCloudAvoided } from './sessionLog.js'
+import { routeForPrivacy } from './privateRouting.js'
 
 export { toAIErrorMessage } from './errors.js'
 
@@ -107,8 +110,9 @@ function startDeviceInitialization(model, onProgress) {
 }
 
 /** Call from a user gesture such as the developer page's download button. */
-export function initDeviceModel(onProgress) {
-  const model = createModel(InferenceMode.PREFER_ON_DEVICE)
+export function initDeviceModel(options = {}) {
+  const { schema, onProgress } = typeof options === 'function' ? { onProgress: options } : options
+  const model = createModel(InferenceMode.ONLY_ON_DEVICE, schema)
   return startDeviceInitialization(model, onProgress)
 }
 
@@ -130,7 +134,20 @@ function responseSource(response, mode) {
 
 export async function runPrompt({ prompt, mode = InferenceMode.PREFER_ON_DEVICE, schema, onProgress } = {}) {
   if (typeof prompt !== 'string' || !prompt.trim()) throw new TypeError('A non-empty prompt is required.')
-  const resolvedMode = resolveMode(mode)
+  const requestedMode = resolveMode(mode)
+  const privateMode = getSettings().privateMode === true
+  const routing = routeForPrivacy({
+    requestedMode,
+    privateMode,
+    onlyOnDevice: InferenceMode.ONLY_ON_DEVICE,
+    onlyInCloud: InferenceMode.ONLY_IN_CLOUD,
+    preferInCloud: InferenceMode.PREFER_IN_CLOUD,
+  })
+  if (routing.blocked) {
+    recordCloudAvoided('Private mode blocked a cloud request.')
+    throw Object.assign(new Error('Private mode is on. Cloud AI is disabled. Turn off Private mode to use the cloud.'), { code: 'ai/private-mode-blocked' })
+  }
+  const resolvedMode = routing.mode
   const model = createModel(resolvedMode, schema)
   const startedAt = performance.now()
 
@@ -144,12 +161,17 @@ export async function runPrompt({ prompt, mode = InferenceMode.PREFER_ON_DEVICE,
     const result = await model.generateContent(prompt)
     const source = responseSource(result.response, resolvedMode)
     if (source === 'on-device') setAIStatus({ state: 'on-device-ready', progress: 1 })
+    recordAIRequest({ path: source, requestedMode: String(requestedMode), ms: performance.now() - startedAt })
     return {
       text: result.response.text(),
       source,
       ms: Math.round(performance.now() - startedAt),
     }
   } catch (error) {
+    if (error?.code !== 'ai/private-mode-blocked') {
+      const path = resolvedMode === InferenceMode.ONLY_ON_DEVICE ? 'on-device' : resolvedMode === InferenceMode.ONLY_IN_CLOUD ? 'cloud' : 'unknown'
+      recordAIRequest({ path, requestedMode: String(requestedMode), ms: performance.now() - startedAt, outcome: 'error', detail: error?.code ?? 'Request failed' })
+    }
     throw wrapAIError(error)
   }
 }

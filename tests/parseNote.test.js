@@ -240,3 +240,17 @@ test('does not make a cloud call when the user declines the preview', async () =
   assert.equal(result.cancelled, true)
   assert.equal(result.source, 'none')
 })
+
+test('Private mode stops after an invalid on-device parse without opening or sending a cloud retry', async () => {
+  const calls = []
+  await assert.rejects(() => parseNote('sold 2 candles, $20', {
+    privateMode: true,
+    runModel: async (request) => {
+      calls.push(request)
+      return { text: JSON.stringify({ transactions: [basicTransaction({ type: 'transfer' })] }), source: 'on-device' }
+    },
+    onCloudPreview: async () => { throw new Error('Cloud preview should not open in Private mode.') },
+  }), /Private mode is on, so no cloud request was sent/)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].mode, 'ONLY_ON_DEVICE')
+})

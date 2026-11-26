@@ -8,7 +8,9 @@ import { bindLogView, renderLogView } from './views/log.js'
 import { bindLedgerView } from './views/ledger.js'
 import { bindPeopleView } from './views/people.js'
 import { bindSettingsView } from './views/settings.js'
-import { getAIStatus, onAIStatusChange, runPrompt, toAIErrorMessage } from './ai/hybrid.js'
+import { getAIStatus, initDeviceModel, onAIStatusChange, runPrompt, toAIErrorMessage } from './ai/hybrid.js'
+import { getSessionLog, onSessionLogChange } from './ai/sessionLog.js'
+import { getSettings } from './ledger/store.js'
 
 const appRoot = document.querySelector('#app')
 const modal = createModal()
@@ -39,6 +41,7 @@ appRoot.innerHTML = `
     </main>
   </div>
   <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+  <dialog id="ai-details-dialog" class="modal ai-details-dialog"><div class="modal-card"><button id="close-ai-details" class="modal-close" type="button" aria-label="Close">×</button><div id="ai-details-content"></div></div></dialog>
 `
 
 const routes = [
@@ -95,7 +98,7 @@ function bindViewActions(route) {
   })
 
   if (route === 'settings') {
-    bindSettingsView(viewRoot)
+    bindSettingsView(viewRoot, { initDeviceModel, toAIErrorMessage })
     const testButton = viewRoot.querySelector('#gemini-test')
     const result = viewRoot.querySelector('#gemini-result')
     testButton.addEventListener('click', async () => {
@@ -134,21 +137,44 @@ window.addEventListener('tabtidy:data-change', () => {
 if (!location.hash) location.hash = '#log'
 navigate()
 
+function renderAIDetails() {
+  const content = document.querySelector('#ai-details-content')
+  const stats = getSessionLog()
+  const settings = getSettings()
+  const average = (value) => value == null ? '—' : `${value} ms`
+  content.innerHTML = `
+    <p class="eyebrow">AI SESSION</p><h2>How this ran</h2>
+    <div class="ai-session-stats">
+      <p><span>On-device calls</span><strong>${stats.onDeviceCount}</strong><small>Average ${average(stats.onDeviceAverageMs)}</small></p>
+      <p><span>Cloud calls</span><strong>${stats.cloudCount}</strong><small>Average ${average(stats.cloudAverageMs)}</small></p>
+      <p><span>Cloud calls avoided</span><strong>${stats.cloudAvoidedCount}</strong><small>${settings.privateMode ? 'Private mode is active' : 'Includes declined previews'}</small></p>
+    </div>
+    <p class="muted privacy-note">Customer names are masked before any cloud call. Request text is not stored in this session log.</p>
+    <h3>Last 10 requests</h3>
+    ${stats.requests.length ? `<ol class="ai-request-list">${stats.requests.map((request) => `<li><span>${escapeHTML(request.path.replaceAll('-', ' '))}</span><time>${escapeHTML(new Date(request.at).toLocaleTimeString())}</time><small>${escapeHTML(request.outcome)} · ${request.ms} ms</small></li>`).join('')}</ol>` : '<p class="muted">No AI requests recorded in this session.</p>'}
+  `
+}
+
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]))
+}
+
+const detailsDialog = document.querySelector('#ai-details-dialog')
 document.querySelector('#status-chip').addEventListener('click', () => {
-  const status = getAIStatus()
-  const message = status.state === 'on-device-ready'
-    ? 'The on-device model is ready for private, single-turn prompts.'
-    : status.state === 'downloading'
-      ? `The on-device model is downloading (${Math.round((status.progress ?? 0) * 100)}%).`
-      : 'On-device model is not ready. Cloud AI is available when Firebase setup allows it.'
-  showToast(message)
+  renderAIDetails()
+  detailsDialog.showModal()
 })
+document.querySelector('#close-ai-details').addEventListener('click', () => detailsDialog.close())
+onSessionLogChange(() => { if (detailsDialog.open) renderAIDetails() })
 
 function updateStatusChip(status) {
   const label = document.querySelector('#status-label')
   const chip = document.querySelector('#status-chip')
   if (!label || !chip) return
-  const text = status.state === 'on-device-ready'
+  const privateMode = getSettings().privateMode === true
+  const text = privateMode
+    ? 'Private mode'
+    : status.state === 'on-device-ready'
     ? 'On-device ready'
     : status.state === 'downloading'
       ? `Downloading ${Math.round((status.progress ?? 0) * 100)}%`
@@ -158,3 +184,4 @@ function updateStatusChip(status) {
 }
 
 onAIStatusChange(updateStatusChip)
+window.addEventListener('tabtidy:data-change', () => updateStatusChip(getAIStatus()))

@@ -20,6 +20,7 @@ function getOrCreateCustomer(name) {
 }
 
 export function renderDevView() {
+  const privateMode = getSettings().privateMode === true
   return `
     <section class="page-heading">
       <p class="eyebrow">DEVELOPER PREVIEW</p>
@@ -47,14 +48,14 @@ export function renderDevView() {
       <div>
         <p class="setup-label">HYBRID REQUEST CHECK</p>
         <h2>Try each inference mode</h2>
-        <p class="muted">Each button sends the prompt below. Cloud requests may be rejected until App Check is configured.</p>
+        <p class="muted">Each button sends the prompt below. Cloud requests may be rejected until App Check is configured.${privateMode ? ' Private mode is on, so cloud modes are disabled.' : ''}</p>
       </div>
       <label class="prompt-label" for="hybrid-prompt">Test prompt</label>
       <textarea id="hybrid-prompt" class="input" rows="2">Reply with OK</textarea>
       <div class="mode-grid">
         ${Object.entries(INFERENCE_MODES).map(([name, mode]) => `
           <div class="mode-card">
-            <button class="button button-secondary mode-test" type="button" data-mode="${mode}">${name.replaceAll('_', ' ')}</button>
+          <button class="button button-secondary mode-test" type="button" data-mode="${mode}" ${privateMode && [INFERENCE_MODES.PREFER_IN_CLOUD, INFERENCE_MODES.ONLY_IN_CLOUD].includes(mode) ? 'disabled' : ''}>${name.replaceAll('_', ' ')}</button>
             <p class="mode-result muted" id="mode-result-${mode}" role="status" aria-live="polite">Not run</p>
           </div>
         `).join('')}
@@ -185,6 +186,7 @@ export function bindDevView(root) {
         customers: findCustomers(),
         products: [],
         runModel: runPrompt,
+        privateMode: settings.privateMode,
       })
       parseResult.textContent = JSON.stringify(result, null, 2)
     } catch (error) {

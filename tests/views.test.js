@@ -31,6 +31,14 @@ test('customer display names use title case without changing stored names', () =
   assert.equal(displayName("mARIA o'NEIL"), "Maria O'Neil")
 })
 
+test('settings exposes the Private mode toggle and disables cloud test when enabled', () => {
+  setStoredState(savedState({ settings: { defaultCurrency: 'USD', privateMode: true, locale: 'en-US' } }))
+  const settings = renderView('settings')
+  assert.match(settings, /id="private-mode-toggle" type="checkbox" checked/)
+  assert.match(settings, /id="gemini-test" type="button" disabled/)
+  assert.match(settings, /Cloud test disabled while Private mode is on/)
+})
+
 test('ledger totals and people balances remain grouped by currency', () => {
   setStoredState(savedState({
     customers: [{ id: 'c1', name: 'Maria Santos', aliases: [] }],

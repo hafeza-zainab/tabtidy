@@ -167,7 +167,7 @@ export function bindLogView(root, { runModel, requestCloudApproval, showToast })
       return
     }
     parseButton.disabled = true
-    status.textContent = sample ? 'Loading a local sample result…' : 'Parsing on this device when available…'
+    status.textContent = sample ? 'Loading a local sample result…' : 'Parsing on this device. First use can take a while as Chrome prepares its model…'
     try {
       const settings = getSettings()
       let result
@@ -197,8 +197,12 @@ export function bindLogView(root, { runModel, requestCloudApproval, showToast })
           locale: settings.locale,
           customers: findCustomers(),
           products: [],
-          runModel,
+          runModel: (request) => runModel({
+            ...request,
+            onProgress: (progress) => { status.textContent = `Preparing the on-device model: ${Math.round(progress * 100)}%` },
+          }),
           onCloudPreview: requestCloudApproval,
+          privateMode: settings.privateMode,
         })
       }
       if (result.cancelled) {

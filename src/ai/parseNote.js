@@ -1,4 +1,5 @@
 import { toMinor } from '../ledger/money.js'
+import { recordCloudAvoided } from './sessionLog.js'
 
 export const TRANSACTION_SCHEMA = {
   type: 'object',
@@ -383,6 +384,7 @@ export async function parseNote(note, {
   products = [],
   runModel,
   onCloudPreview,
+  privateMode = false,
 } = {}) {
   if (typeof note !== 'string' || !note.trim()) throw new TypeError('Enter a note to parse.')
   if (typeof runModel !== 'function') throw new TypeError('A model runner must be provided to parseNote.')
@@ -413,6 +415,7 @@ export async function parseNote(note, {
         locale,
         placeholderToName: redaction.placeholderToName,
       })
+      recordCloudAvoided('On-device parse passed validation, so no cloud retry was needed.')
       return { transactions, source: first.source, ms: first.ms, escalated: false, reasons: [] }
     } catch (error) {
       if (!(error instanceof ParseValidationError)) throw error
@@ -428,7 +431,12 @@ export async function parseNote(note, {
     products,
     cloudLabels: redaction.cloudLabels,
   })
+  if (privateMode) {
+    recordCloudAvoided('Private mode prevented a cloud retry after the local parse needed review.')
+    throw new Error('Private mode is on, so no cloud request was sent. Review the note or try again after the on-device model is ready.')
+  }
   if (typeof onCloudPreview !== 'function') {
+    recordCloudAvoided('No privacy preview was available, so the cloud retry was not sent.')
     throw new CloudApprovalRequiredError(cloudPrompt, firstFailure?.reasons ?? [firstFailure?.message ?? 'On-device model unavailable.'])
   }
 
@@ -438,6 +446,7 @@ export async function parseNote(note, {
     placeholders: Object.keys(redaction.placeholderToName),
   })
   if (!approved) {
+    recordCloudAvoided('Cloud request declined at the privacy preview.')
     return { transactions: [], source: 'none', ms: first?.ms ?? 0, escalated: false, cancelled: true, reasons: [] }
   }
 

@@ -29,5 +29,11 @@ dist-ssr
 .env
 .env.local
 
+# App Check debug tokens and Firebase CLI local state
+*app-check*debug*token*
+*appcheck*debug*token*
+.firebase/
+firebase-debug.log*
+
 .agents/
 .claude/

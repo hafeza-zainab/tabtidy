@@ -189,6 +189,10 @@ export function saveSettings(settings) {
   return clone(next)
 }
 
+export function clearAllData() {
+  writeState(defaultState())
+}
+
 export function exportJSON() {
   return JSON.stringify(readState(), null, 2)
 }

@@ -19,26 +19,22 @@ const firebaseConfig = {
 export const app = initializeApp(firebaseConfig)
 
 const isDev = import.meta.env.DEV
-const siteKey =
-  import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY || (isDev ? 'local-dev' : '')
+const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY
 
-if (isDev) {
-  self.FIREBASE_APPCHECK_DEBUG_TOKEN = true
+if (isDev) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true
+if (!isDev && !siteKey) {
+  throw new Error('VITE_RECAPTCHA_SITE_KEY is required for production App Check.')
 }
 
-export let appCheck
+export const appCheck = initializeAppCheck(app, {
+  provider: new ReCaptchaEnterpriseProvider(isDev ? (siteKey || 'local-dev') : siteKey),
+  isTokenAutoRefreshEnabled: true,
+})
 
-if (siteKey) {
-  appCheck = initializeAppCheck(app, {
-    provider: new ReCaptchaEnterpriseProvider(siteKey),
-    isTokenAutoRefreshEnabled: true,
+if (isDev) {
+  getToken(appCheck).catch((error) => {
+    console.warn('Unable to request the App Check debug token:', error)
   })
-
-  if (isDev) {
-    getToken(appCheck).catch((error) => {
-      console.warn('Unable to request the App Check debug token:', error)
-    })
-  }
 }
 
 export const ai = getAI(app, { backend: new GoogleAIBackend() })

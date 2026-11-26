@@ -1,6 +1,7 @@
 import { getWhoOwesMe } from '../ledger/balances.js'
 import { formatMoney } from '../ledger/money.js'
-import { addCustomer, addEntry, findCustomers, getSettings, listEntries } from '../ledger/store.js'
+import { findCustomers, getSettings, listEntries } from '../ledger/store.js'
+import { loadSampleData } from '../ledger/samples.js'
 import { parseNote } from '../ai/parseNote.js'
 import {
   INFERENCE_MODES,
@@ -13,11 +14,6 @@ import {
 import { displayName } from '../ui/names.js'
 
 const today = () => new Date().toISOString().slice(0, 10)
-
-function getOrCreateCustomer(name) {
-  const existing = findCustomers().find((customer) => customer.name.toLocaleLowerCase() === name.toLocaleLowerCase())
-  return existing ?? addCustomer({ name })
-}
 
 export function renderDevView() {
   const privateMode = getSettings().privateMode === true
@@ -100,26 +96,7 @@ function paintBalances(root) {
 export function bindDevView(root) {
   paintBalances(root)
   root.querySelector('#add-sample-entries').addEventListener('click', () => {
-    const maria = getOrCreateCustomer('Maria Santos')
-    const leo = getOrCreateCustomer('Leo Chen')
-
-    addEntry({
-      type: 'sale', date: today(), customerId: maria.id,
-      items: [{ name: 'Handmade candles', quantity: 3, unit: 'each', unitPriceMinor: 1200 }],
-      amountMinor: 3600, currency: 'USD', paidMinor: 1200, dueDate: null,
-      note: 'Sample sale with a partial payment', source: 'manual',
-    })
-    addEntry({
-      type: 'payment', date: today(), customerId: maria.id,
-      items: [], amountMinor: 1000, currency: 'USD', paidMinor: 0, dueDate: null,
-      note: 'Sample follow-up payment', source: 'manual',
-    })
-    addEntry({
-      type: 'sale', date: today(), customerId: leo.id,
-      items: [{ name: 'Gift baskets', quantity: 2, unit: 'each', unitPriceMinor: 1750 }],
-      amountMinor: 3500, currency: 'USD', paidMinor: 0, dueDate: null,
-      note: 'Sample sale', source: 'manual',
-    })
+    loadSampleData()
     paintBalances(root)
   })
 

@@ -1,4 +1,5 @@
-import { exportCSV, exportJSON, getSettings, importJSON, saveSettings } from '../ledger/store.js'
+import { clearAllData, exportCSV, exportJSON, getSettings, importJSON, saveSettings } from '../ledger/store.js'
+import { loadSampleData } from '../ledger/samples.js'
 import { TRANSACTION_SCHEMA } from '../ai/parseNote.js'
 
 export function renderSettingsView() {
@@ -26,6 +27,12 @@ export function renderSettingsView() {
       <div class="button-row"><button class="button button-secondary" id="export-json" type="button">Export JSON</button><button class="button button-secondary" id="export-csv" type="button">Export CSV</button><button class="button button-secondary" id="choose-json-import" type="button">Import JSON</button></div>
       <input id="json-import-file" type="file" accept="application/json,.json" hidden>
       <p id="data-transfer-status" class="muted" role="status" aria-live="polite"></p>
+    </section>
+    <section class="settings-card card">
+      <p class="setup-label">DEMO</p><h2>Try TabTidy with sample records</h2>
+      <p class="muted">Loads clearly labeled fictional customers and entries in USD and EUR. Clicking again won’t duplicate these samples.</p>
+      <div class="button-row"><button class="button button-secondary" id="load-sample-data" type="button">Load sample data</button><button class="button button-secondary" id="clear-all-data" type="button">Clear all data</button></div>
+      <p id="sample-data-status" class="muted" role="status" aria-live="polite"></p>
     </section>
   `
 }
@@ -86,5 +93,21 @@ export function bindSettingsView(root, { initDeviceModel, toAIErrorMessage }) {
     } finally {
       fileInput.value = ''
     }
+  })
+  root.querySelector('#load-sample-data').addEventListener('click', () => {
+    const result = loadSampleData()
+    root.querySelector('#sample-data-status').textContent = result.entriesAdded
+      ? `Added ${result.customersAdded} fictional customers and ${result.entriesAdded} sample entries in USD and EUR.`
+      : 'The sample customers and entries are already loaded.'
+  })
+  root.querySelector('#clear-all-data').addEventListener('click', () => {
+    if (!window.confirm('Clear all TabTidy entries, customers, and settings from this browser? Export a backup first if you may need this data.')) return
+    clearAllData()
+    privateToggle.checked = false
+    root.querySelector('#private-mode-explanation').textContent = 'Private mode is off. Cloud actions can run after the privacy preview and App Check approval.'
+    root.querySelector('#gemini-test').disabled = false
+    root.querySelector('#gemini-result').textContent = 'Ready to send a small test prompt.'
+    root.querySelector('#data-transfer-status').textContent = ''
+    root.querySelector('#sample-data-status').textContent = 'All local TabTidy data and settings were cleared.'
   })
 }

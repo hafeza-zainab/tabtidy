@@ -37,6 +37,9 @@ appRoot.innerHTML = `
           <span id="status-label">Cloud only</span>
         </button>
       </header>
+      <aside class="first-run-note" role="note">
+        <strong>Judge setup:</strong> On-device parsing requires desktop Chrome 139+ and the Prompt API flag. Prepare the model in Settings. If this browser or model is unavailable, the status chip shows <strong>Cloud only</strong>; cloud parsing waits for your privacy preview approval.
+      </aside>
       <div id="view-root" class="view-root" tabindex="-1"></div>
       <footer class="app-footer">A calmer way to keep the books.</footer>
     </main>
@@ -131,7 +134,7 @@ function bindViewActions(route) {
 
 window.addEventListener('hashchange', navigate)
 window.addEventListener('tabtidy:data-change', () => {
-  if (['ledger', 'people'].includes(routeFromHash())) navigate()
+  if (['ledger', 'people', 'reports'].includes(routeFromHash())) navigate()
 })
 if (!location.hash) location.hash = '#log'
 navigate()

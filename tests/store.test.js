@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addCustomer, addEntry, findCustomers, listEntries, mergeCustomers } from '../src/ledger/store.js'
+import { addCustomer, addEntry, clearAllData, findCustomers, getSettings, listEntries, mergeCustomers } from '../src/ledger/store.js'
+import { loadSampleData } from '../src/ledger/samples.js'
 
 function resetStore() {
   const values = new Map()
@@ -33,4 +34,22 @@ test('merging customers moves entries, preserves the original snapshot, and keep
   assert.deepEqual(customers.map((customer) => customer.id), ['target'])
   assert.ok(customers[0].aliases.includes('maria lopez'))
   assert.ok(customers[0].aliases.includes('maria'))
+})
+
+test('sample loader creates fake USD and EUR data once and clearAllData resets the store', () => {
+  resetStore()
+  const first = loadSampleData()
+  const second = loadSampleData()
+  const entries = listEntries()
+  assert.equal(first.customersAdded, 3)
+  assert.equal(first.entriesAdded, 6)
+  assert.equal(second.customersAdded, 0)
+  assert.equal(second.entriesAdded, 0)
+  assert.deepEqual([...new Set(entries.map((entry) => entry.currency))].sort(), ['EUR', 'USD'])
+  assert.ok(entries.every((entry) => entry.note.startsWith('Sample only · fictional')))
+
+  clearAllData()
+  assert.equal(listEntries().length, 0)
+  assert.equal(findCustomers().length, 0)
+  assert.equal(getSettings().privateMode, false)
 })

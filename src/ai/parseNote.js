@@ -52,6 +52,15 @@ export class ParseValidationError extends Error {
   }
 }
 
+export class CloudApprovalRequiredError extends Error {
+  constructor(preview, reasons) {
+    super('Cloud inference needs your approval before the redacted request can be sent.')
+    this.name = 'CloudApprovalRequiredError'
+    this.preview = preview
+    this.reasons = reasons
+  }
+}
+
 function supportedCurrency(code) {
   if (typeof code !== 'string' || !/^[A-Z]{3}$/.test(code)) return false
   const supported = Intl.supportedValuesOf?.('currency')
@@ -102,7 +111,14 @@ function parseModelResponse(responseText) {
   }
   const transactions = Array.isArray(value) ? value : value?.transactions
   if (!Array.isArray(transactions)) throw new ParseValidationError(['response must contain a transactions array'])
-  return transactions
+  return transactions.filter((transaction) => {
+    if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction)) return false
+    if (Object.keys(transaction).length === 0) return false
+    const items = Array.isArray(transaction.items) ? transaction.items : []
+    const amount = transaction.totalAmount
+    const missingOrZeroAmount = amount == null || amount === 0
+    return !(missingOrZeroAmount && items.length === 0)
+  })
 }
 
 function amountToMinor(amount, currency, field, reasons, { allowZero = false } = {}) {
@@ -123,6 +139,9 @@ export function validateTransactions(responseText, {
   placeholderToName = {},
 } = {}) {
   const rawTransactions = parseModelResponse(responseText)
+  if (!rawTransactions.length) {
+    throw new ParseValidationError(['No usable transactions remained after empty or amount-less entries were removed.'])
+  }
   const reasons = []
   if (!supportedCurrency(defaultCurrency)) reasons.push('default currency must be a supported ISO 4217 code')
 
@@ -170,6 +189,9 @@ export function validateTransactions(responseText, {
     if (transaction.totalAmount === null && !rawAmbiguities.some((value) => /amount/i.test(value))) {
       rawAmbiguities.push('Total amount needs confirmation.')
     }
+    if (transaction.amountPaid === null && !rawAmbiguities.some((value) => /paid|payment/i.test(value))) {
+      rawAmbiguities.push('Amount paid needs confirmation.')
+    }
     if (items.some((item) => item.unitPrice === null) && !rawAmbiguities.some((value) => /price/i.test(value))) {
       rawAmbiguities.push('One or more item prices need confirmation.')
     }
@@ -207,15 +229,51 @@ export function validateTransactions(responseText, {
   return transactions
 }
 
+function addDays(dateString, days) {
+  const date = new Date(`${dateString}T00:00:00.000Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+function nextWeekday(today, weekday) {
+  const current = new Date(`${today}T00:00:00.000Z`).getUTCDay()
+  return addDays(today, (weekday - current + 7) % 7)
+}
+
 function promptFor({ note, today, defaultCurrency, customers, products, cloudLabels }) {
   const knownCustomers = cloudLabels ?? customers.map((customer) => customer.name)
   const knownProducts = products.map((product) => typeof product === 'string' ? product : product.name).filter(Boolean)
+  const friday = nextWeekday(today, 5)
+  const examples = [
+    {
+      note: 'Sold 3 candles to Customer A for $39; they will pay Friday.',
+      output: {
+        transactions: [{ type: 'sale', customerName: 'Customer A', items: [{ name: 'candles', quantity: 3, unit: 'each', unitPrice: 13 }], totalAmount: 39, currency: null, amountPaid: 0, dueDate: friday, ambiguities: [] }],
+      },
+    },
+    {
+      note: 'Sold 2 mugs to Customer B for $20; Customer B paid $8 now and will pay the rest Friday.',
+      output: {
+        transactions: [{ type: 'sale', customerName: 'Customer B', items: [{ name: 'mugs', quantity: 2, unit: 'each', unitPrice: 10 }], totalAmount: 20, currency: null, amountPaid: 8, dueDate: friday, ambiguities: [] }],
+      },
+    },
+    {
+      note: 'Bought packaging for $14.',
+      output: {
+        transactions: [{ type: 'expense', customerName: null, items: [{ name: 'packaging', quantity: 1, unit: 'purchase', unitPrice: 14 }], totalAmount: 14, currency: null, amountPaid: null, dueDate: null, ambiguities: [] }],
+      },
+    },
+  ]
   return [
     'Extract all ledger transactions from the note. Return only JSON matching the provided schema.',
+    'Most notes describe exactly one transaction. Create multiple transactions only when the note clearly describes multiple separate events.',
+    'A promised future payment belongs in the sale transaction as dueDate; do not create a payment transaction for a promise. Create a payment transaction only when money was actually received.',
+    'Never create a transaction with a missing or zero total amount. If the note does not provide an amount, omit that transaction unless it has specific line items that make a useful draft.',
     'Use only information in the note. Use null when a value is not stated; never guess amounts.',
     'If the note uses the $ symbol, set currency to null so the app can apply its default currency.',
     'Resolve relative dates using the supplied today date. Use YYYY-MM-DD for dueDate.',
     'Include an ambiguity when a detail is missing or unclear. Transactions may be sales, payments, expenses, or refunds.',
+    `Examples (today is ${today}; resolve Friday as ${friday}): ${JSON.stringify(examples)}`,
     `Context: ${JSON.stringify({ today, defaultCurrency, knownCustomers, knownProducts, note })}`,
   ].join('\n')
 }
@@ -264,12 +322,52 @@ export function prepareCloudRetry(note, customers) {
   replacements.sort((a, b) => b.name.length - a.name.length)
 
   let redactedNote = note
-  for (const replacement of replacements) {
-    const expression = new RegExp(`(^|[^\\p{L}\\p{N}_])(${escapeRegExp(replacement.name)})(?=$|[^\\p{L}\\p{N}_])`, 'giu')
-    redactedNote = redactedNote.replace(expression, (_match, before) => `${before}${replacement.label}`)
+  const placeholderToName = {}
+  const maskedValues = new Set()
+  const replaceValue = (value, label, localName) => {
+    const key = normalizeName(value)
+    if (!key || maskedValues.has(key)) return
+    const expression = new RegExp(`(^|[^\\p{L}\\p{N}_])(${escapeRegExp(value)})(?=$|[^\\p{L}\\p{N}_])`, 'giu')
+    redactedNote = redactedNote.replace(expression, (_match, before) => `${before}${label}`)
+    placeholderToName[label] = localName
+    maskedValues.add(key)
   }
 
-  const placeholderToName = Object.fromEntries(replacements.map(({ label, customerName }) => [label, customerName]))
+  for (const replacement of replacements) replaceValue(replacement.name, replacement.label, replacement.customerName)
+
+  // Hide phone-like values and long numeric/account identifiers, keeping the original only in this local map.
+  redactedNote = redactedNote.replace(/[\w.+-]+@[\w.-]+\.[A-Z]{2,}/gi, () => {
+    const label = `Private detail ${Object.keys(placeholderToName).length + 1}`
+    placeholderToName[label] = null
+    return label
+  })
+  redactedNote = redactedNote.replace(/\b(?=[A-Z0-9-]{8,}\b)(?=[A-Z0-9-]*\d)[A-Z0-9-]+\b/gi, (value) => {
+    const label = `Private detail ${Object.keys(placeholderToName).length + 1}`
+    placeholderToName[label] = null
+    return label
+  })
+  redactedNote = redactedNote.replace(/\+?\d(?:[\d().\s-]*\d){5,}/g, (value) => {
+    const label = `Private detail ${Object.keys(placeholderToName).length + 1}`
+    placeholderToName[label] = null
+    return label
+  })
+
+  const commonCapitalizedWords = new Set([
+    'a', 'an', 'and', 'are', 'bought', 'by', 'cash', 'customer', 'customers', 'expense',
+    'expenses', 'friday', 'i', 'in', 'is', 'it', 'january', 'february', 'march', 'april',
+    'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+    'monday', 'paid', 'payment', 'payments', 'received', 'refund', 'sale', 'sold', 'spent',
+    'saturday', 'sunday', 'the', 'thursday', 'tuesday', 'wednesday', 'with',
+  ])
+  const capitalized = [...new Set(note.match(/\b[A-Z][\p{L}'’-]{1,}(?:\s+[A-Z][\p{L}'’-]{1,})*/gu) ?? [])]
+    .sort((a, b) => b.length - a.length)
+  let nextCustomerIndex = customers.length
+  for (const value of capitalized) {
+    if (commonCapitalizedWords.has(normalizeName(value))) continue
+    const label = alphabeticPlaceholder(nextCustomerIndex++)
+    replaceValue(value, label, value)
+  }
+
   return {
     note: redactedNote,
     cloudLabels: customerLabels,
@@ -284,12 +382,13 @@ export async function parseNote(note, {
   customers = [],
   products = [],
   runModel,
+  onCloudPreview,
 } = {}) {
   if (typeof note !== 'string' || !note.trim()) throw new TypeError('Enter a note to parse.')
   if (typeof runModel !== 'function') throw new TypeError('A model runner must be provided to parseNote.')
   const callModel = runModel
   const redaction = prepareCloudRetry(note.trim(), customers)
-  const prompt = promptFor({
+  const safePrompt = promptFor({
     note: redaction.note,
     today,
     defaultCurrency,
@@ -297,41 +396,63 @@ export async function parseNote(note, {
     products,
     cloudLabels: redaction.cloudLabels,
   })
-  const first = await callModel({ prompt, mode: 'PREFER_ON_DEVICE', schema: TRANSACTION_SCHEMA })
-  const firstSource = first.source
-
+  let first
+  let firstFailure = null
   try {
-    const transactions = validateTransactions(first.text, {
+    // ONLY_ON_DEVICE prevents a silent cloud fallback while the local model is unavailable.
+    first = await callModel({ prompt: safePrompt, mode: 'ONLY_ON_DEVICE', schema: TRANSACTION_SCHEMA })
+  } catch (error) {
+    firstFailure = error
+  }
+
+  if (first) {
+    try {
+      const transactions = validateTransactions(first.text, {
+        customers,
+        defaultCurrency,
+        locale,
+        placeholderToName: redaction.placeholderToName,
+      })
+      return { transactions, source: first.source, ms: first.ms, escalated: false, reasons: [] }
+    } catch (error) {
+      if (!(error instanceof ParseValidationError)) throw error
+      firstFailure = error
+    }
+  }
+
+  const cloudPrompt = promptFor({
+    note: redaction.note,
+    today,
+    defaultCurrency,
+    customers,
+    products,
+    cloudLabels: redaction.cloudLabels,
+  })
+  if (typeof onCloudPreview !== 'function') {
+    throw new CloudApprovalRequiredError(cloudPrompt, firstFailure?.reasons ?? [firstFailure?.message ?? 'On-device model unavailable.'])
+  }
+
+  const approved = await onCloudPreview({
+    text: cloudPrompt,
+    reasons: firstFailure?.reasons ?? [firstFailure?.message ?? 'On-device model unavailable.'],
+    placeholders: Object.keys(redaction.placeholderToName),
+  })
+  if (!approved) {
+    return { transactions: [], source: 'none', ms: first?.ms ?? 0, escalated: false, cancelled: true, reasons: [] }
+  }
+
+  const second = await callModel({ prompt: cloudPrompt, mode: 'ONLY_IN_CLOUD', schema: TRANSACTION_SCHEMA })
+  const transactions = validateTransactions(second.text, {
       customers,
       defaultCurrency,
       locale,
       placeholderToName: redaction.placeholderToName,
     })
-    return { transactions, source: firstSource, ms: first.ms, escalated: false, reasons: [] }
-  } catch (error) {
-    if (!(error instanceof ParseValidationError)) throw error
-    const retryContext = redaction
-    const cloudPrompt = promptFor({
-      note: retryContext.note,
-      today,
-      defaultCurrency,
-      customers,
-      products,
-      cloudLabels: retryContext.cloudLabels,
-    })
-    const second = await callModel({ prompt: cloudPrompt, mode: 'ONLY_IN_CLOUD', schema: TRANSACTION_SCHEMA })
-    const transactions = validateTransactions(second.text, {
-      customers,
-      defaultCurrency,
-      locale,
-      placeholderToName: retryContext.placeholderToName,
-    })
-    return {
-      transactions,
-      source: second.source,
-      ms: (first.ms ?? 0) + (second.ms ?? 0),
-      escalated: true,
-      reasons: error.reasons,
-    }
+  return {
+    transactions,
+    source: second.source,
+    ms: (first?.ms ?? 0) + (second.ms ?? 0),
+    escalated: true,
+    reasons: firstFailure?.reasons ?? [firstFailure?.message ?? 'On-device model unavailable.'],
   }
 }

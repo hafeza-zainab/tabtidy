@@ -38,6 +38,7 @@ test('validates structured output, resolves aliases, and converts default-curren
 
 test('retries an invalid first response with one redacted cloud request', async () => {
   const calls = []
+  let preview
   const result = await parseNote('Sold 3 candles to Maria, $36.', {
     today: '2026-11-26',
     customers: [{ id: 'customer-maria', name: 'Maria Santos', aliases: ['Maria'] }],
@@ -52,13 +53,15 @@ test('retries an invalid first response with one redacted cloud request', async 
         ms: 8,
       }
     },
+    onCloudPreview: async (value) => { preview = value; return true },
   })
 
   assert.equal(calls.length, 2)
-  assert.equal(calls[0].mode, 'PREFER_ON_DEVICE')
+  assert.equal(calls[0].mode, 'ONLY_ON_DEVICE')
   assert.equal(calls[1].mode, 'ONLY_IN_CLOUD')
   assert.match(calls[0].prompt, /Customer A/)
   assert.doesNotMatch(calls[0].prompt, /Maria/i)
+  assert.equal(preview.text, calls[1].prompt)
   assert.match(calls[1].prompt, /Customer A/)
   assert.doesNotMatch(calls[1].prompt, /Maria/i)
   assert.equal(result.escalated, true)
@@ -99,20 +102,75 @@ test('rejects invalid dates, unsupported currencies, and non-positive amounts', 
   })
 })
 
+test('drops empty or amount-less noise while preserving valid transactions', () => {
+  const result = validateTransactions({
+    transactions: [
+      {},
+      basicTransaction({ totalAmount: null, items: [] }),
+      basicTransaction({ totalAmount: 0, items: [] }),
+      basicTransaction({ totalAmount: 39, items: [{ name: 'candles', quantity: 3, unit: 'each', unitPrice: 13 }], dueDate: '2026-11-27' }),
+    ],
+  })
+
+  assert.equal(result.length, 1)
+  assert.equal(result[0].amountMinor, 3900)
+  assert.equal(result[0].dueDate, '2026-11-27')
+})
+
+test('rejects a response when only empty or amount-less noise remains', () => {
+  assert.throws(() => validateTransactions({
+    transactions: [{}, basicTransaction({ totalAmount: null, items: [] }), basicTransaction({ totalAmount: 0, items: [] })],
+  }), (error) => error instanceof ParseValidationError && /No usable transactions/.test(error.message))
+})
+
+test('prompt teaches due dates, received partial payments, and expenses; parses single events locally', async () => {
+  const outputs = [
+    basicTransaction({ totalAmount: 39, amountPaid: 0, dueDate: '2026-11-27', items: [{ name: 'candles', quantity: 3, unit: 'each', unitPrice: 13 }] }),
+    basicTransaction({ totalAmount: 20, amountPaid: 8, dueDate: '2026-11-27', items: [{ name: 'mugs', quantity: 2, unit: 'each', unitPrice: 10 }] }),
+    basicTransaction({ type: 'expense', customerName: null, totalAmount: 14, amountPaid: null, dueDate: null, items: [{ name: 'packaging', quantity: 1, unit: 'purchase', unitPrice: 14 }] }),
+  ]
+  const prompts = []
+  for (const [index, note] of [
+    'Sold 3 candles for $39; pay Friday.',
+    'Sold 2 mugs for $20; received $8 now, rest Friday.',
+    'Bought packaging for $14.',
+  ].entries()) {
+    const result = await parseNote(note, {
+      today: '2026-11-26',
+      runModel: async ({ prompt, mode }) => {
+        prompts.push(prompt)
+        assert.equal(mode, 'ONLY_ON_DEVICE')
+        return { text: JSON.stringify({ transactions: [outputs[index]] }), source: 'on-device' }
+      },
+    })
+    assert.equal(result.transactions.length, 1)
+    assert.equal(result.escalated, false)
+  }
+  assert.match(prompts[0], /Most notes describe exactly one transaction/)
+  assert.match(prompts[0], /promised future payment belongs in the sale transaction as dueDate/)
+  assert.match(prompts[0], /only when money was actually received/)
+  assert.match(prompts[0], /Bought packaging for \$14/)
+  assert.match(prompts[0], /paid \$8 now/)
+})
+
 test('maps App Check, 401, and 403 failures to distinct user messages', () => {
   assert.match(toAIErrorMessage(new Error('App Check token is invalid')), /App Check rejected/)
   assert.match(toAIErrorMessage({ status: 401, message: 'Unauthorized' }), /401 \(unauthorized\)/)
   assert.match(toAIErrorMessage({ status: 403, message: 'Forbidden' }), /403 \(forbidden\)/)
 })
 
-test('does not retry when the first model request itself fails', async () => {
+test('does not make a cloud request after on-device failure until preview approval', async () => {
   let calls = 0
   await assert.rejects(() => parseNote('Sold one candle.', {
     runModel: async () => {
       calls += 1
       throw Object.assign(new Error('App Check token is invalid'), { status: 403 })
     },
-  }), /App Check token is invalid/)
+  }), (error) => {
+    assert.match(error.message, /needs your approval/)
+    assert.match(error.reasons[0], /App Check token is invalid/)
+    return true
+  })
   assert.equal(calls, 1)
 })
 
@@ -129,4 +187,56 @@ test('uses unique alphabetic customer placeholders beyond 26 customers', async (
   assert.equal(note, 'Sale to Customer AA and Customer AB')
   assert.equal(placeholderToName['Customer AA'], 'Seller 26')
   assert.equal(placeholderToName['Customer AB'], 'Seller 27')
+})
+
+test('requires approval before cloud when on-device inference is unavailable', async () => {
+  const calls = []
+  const result = await parseNote('Sold 2 cups to Maria 555-123-4567, account ABCD12345678, email maria@example.com.', {
+    customers: [],
+    runModel: async (request) => {
+      calls.push(request)
+      if (request.mode === 'ONLY_ON_DEVICE') throw new Error('Prompt API model unavailable')
+      return {
+        text: JSON.stringify({ transactions: [basicTransaction({ customerName: 'Customer A' })] }),
+        source: 'cloud',
+        ms: 3,
+      }
+    },
+    onCloudPreview: async ({ text }) => {
+      assert.match(text, /Customer A/)
+      assert.doesNotMatch(text, /Maria|555-123-4567|ABCD12345678|maria@example\.com/i)
+      return true
+    },
+  })
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].mode, 'ONLY_ON_DEVICE')
+  assert.equal(calls[1].mode, 'ONLY_IN_CLOUD')
+  assert.equal(result.escalated, true)
+})
+
+test('does not make a cloud call without an explicit preview approval callback', async () => {
+  const calls = []
+  await assert.rejects(() => parseNote('Sold one candle to Maria.', {
+    customers: [],
+    runModel: async (request) => {
+      calls.push(request)
+      throw new Error('On-device model unavailable')
+    },
+  }), /needs your approval/)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].mode, 'ONLY_ON_DEVICE')
+})
+
+test('does not make a cloud call when the user declines the preview', async () => {
+  const calls = []
+  const result = await parseNote('Sold one candle to Maria.', {
+    runModel: async (request) => {
+      calls.push(request)
+      throw new Error('On-device model unavailable')
+    },
+    onCloudPreview: async () => false,
+  })
+  assert.equal(calls.length, 1)
+  assert.equal(result.cancelled, true)
+  assert.equal(result.source, 'none')
 })

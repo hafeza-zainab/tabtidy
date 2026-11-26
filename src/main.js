@@ -4,6 +4,7 @@ import { createModal } from './ui/modal.js'
 import { showToast } from './ui/toast.js'
 import { renderView } from './views/index.js'
 import { bindDevView, renderDevView } from './views/dev.js'
+import { bindLogView, renderLogView } from './views/log.js'
 import { getAIStatus, onAIStatusChange, runPrompt, toAIErrorMessage } from './ai/hybrid.js'
 
 const appRoot = document.querySelector('#app')
@@ -69,7 +70,7 @@ function navigate() {
     else link.removeAttribute('aria-current')
   })
 
-  viewRoot.innerHTML = route === 'dev' ? renderDevView() : renderView(route)
+  viewRoot.innerHTML = route === 'dev' ? renderDevView() : route === 'log' ? renderLogView() : renderView(route)
   viewRoot.focus({ preventScroll: true })
   cleanupView = bindViewActions(route)
 }
@@ -77,6 +78,14 @@ function navigate() {
 function bindViewActions(route) {
   if (route === 'dev') {
     return bindDevView(viewRoot)
+  }
+  if (route === 'log') {
+    bindLogView(viewRoot, {
+      runModel: runPrompt,
+      requestCloudApproval: (preview) => modal.confirmCloudPreview(preview),
+      showToast,
+    })
+    return
   }
   viewRoot.querySelectorAll('[data-navigate]').forEach((button) => {
     button.addEventListener('click', () => { location.hash = button.dataset.navigate })

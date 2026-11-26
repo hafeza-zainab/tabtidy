@@ -12,6 +12,11 @@ import { bindReportsView } from './views/reports.js'
 import { getAIStatus, initDeviceModel, onAIStatusChange, runPrompt, toAIErrorMessage } from './ai/hybrid.js'
 import { getSessionLog, onSessionLogChange } from './ai/sessionLog.js'
 import { getSettings } from './ledger/store.js'
+import { recoverInterruptedDemo } from './demo/tourStorage.js'
+import { startDemoTourFromUrl } from './demo/tour.js'
+
+// Restore the user's pre-demo data before any view reads local storage.
+try { recoverInterruptedDemo() } catch (error) { console.error('Could not recover interrupted demo data:', error) }
 
 const appRoot = document.querySelector('#app')
 const modal = createModal()
@@ -138,6 +143,14 @@ window.addEventListener('tabtidy:data-change', () => {
 })
 if (!location.hash) location.hash = '#log'
 navigate()
+startDemoTourFromUrl()
+
+window.addEventListener('tabtidy:demo-preview', async (event) => {
+  const { preview, resolve } = event.detail ?? {}
+  if (typeof resolve !== 'function') return
+  try { resolve(await modal.confirmCloudPreview(preview)) }
+  catch { resolve(false) }
+})
 
 function renderAIDetails() {
   const content = document.querySelector('#ai-details-content')

@@ -39,7 +39,7 @@ export function renderPeopleView() {
                   ${customerBalances.length ? customerBalances.map((balance) => `
                     <div class="person-balance"><span class="muted">${escapeHTML(balance.currency)} · ${balance.balanceMinor > 0 ? 'owes you' : 'credit'}</span><strong>${escapeHTML(formatMoney(Math.abs(balance.balanceMinor), balance.currency))}</strong></div>
                   `).join('') : '<span class="muted no-balance">No outstanding balance</span>'}
-                </div><button class="button button-secondary record-payment" type="button" data-customer-id="${escapeHTML(customer.id)}">Record payment</button>
+                </div><button class="button button-secondary record-payment" type="button" data-customer-id="${escapeHTML(customer.id)}" data-tour="record-payment">Record payment</button>
               </article>
             `
           }).join('')}
@@ -74,7 +74,7 @@ export function bindPeopleView(root) {
     if (!currencies.length) currencies.push(getSettings().defaultCurrency)
     content.innerHTML = `
       <p class="eyebrow">RECORD PAYMENT</p><h2>Payment from ${escapeHTML(displayName(customer.name))}</h2>
-      <form id="record-payment-form" class="entry-edit-form">
+      <form id="record-payment-form" class="entry-edit-form" data-tour="record-payment-form">
         <label>Date <input name="date" type="date" value="${new Date().toISOString().slice(0, 10)}" required></label>
         <label>Amount received <input name="amount" inputmode="decimal" required></label>
         <label>Currency <select name="currency">${currencies.map((currency) => `<option value="${escapeHTML(currency)}">${escapeHTML(currency)}</option>`).join('')}</select></label>

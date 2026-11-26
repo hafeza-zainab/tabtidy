@@ -223,6 +223,16 @@ h2 { margin-bottom: 8px; font-family: Georgia, "Times New Roman", serif; font-si
 .cloud-preview { max-height: 38vh; margin: 14px 0 18px; padding: 14px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink); background: var(--color-canvas); border: 1px solid var(--color-border); border-radius: var(--radius-sm); font: 12px/1.55 ui-monospace, Consolas, monospace; }
 .cloud-preview mark { padding: 0 2px; color: inherit; background: rgb(233 184 104 / 38%); border-radius: 3px; }
 .preview-actions { justify-content: end; }
+.demo-start-button { margin-top: 20px; min-height: 48px; font-size: 15px; }
+.demo-tour-bar { position: fixed; z-index: 100000; inset: auto 20px 18px; display: grid; grid-template-columns: minmax(220px, 1fr) minmax(120px, 180px) auto; align-items: center; gap: 18px; width: min(1060px, calc(100vw - 40px)); max-width: none; max-height: none; margin: 0; padding: 16px 19px; overflow: visible; color: var(--color-ink); background: var(--color-surface); border: 1px solid var(--color-primary); border-radius: var(--radius-lg); box-shadow: 0 16px 50px rgb(0 0 0 / 24%); }
+.demo-tour-copy strong { display: block; margin-bottom: 4px; font-size: 17px; }
+.demo-tour-copy p { margin: 0; font-size: 14px; line-height: 1.4; }
+.demo-tour-meta { display: grid; gap: 8px; color: var(--color-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.demo-tour-progress { height: 6px; overflow: hidden; background: var(--color-border); border-radius: 8px; }
+.demo-tour-progress span { display: block; height: 100%; background: var(--color-primary); transition: width 180ms linear; }
+.demo-tour-controls { display: flex; flex-wrap: wrap; justify-content: end; gap: 7px; }
+.demo-tour-controls button { min-height: 36px; padding: 0 11px; color: var(--color-primary); background: transparent; border: 1px solid var(--color-border); border-radius: var(--radius-pill); cursor: pointer; font-weight: 650; }
+.tour-focus { position: relative; z-index: 1; outline: 3px solid #e9b868 !important; outline-offset: 4px; box-shadow: 0 0 0 7px rgb(233 184 104 / 25%) !important; }
 
 @media (max-width: 760px) {
   .app-shell { display: block; padding-bottom: 68px; }
@@ -260,6 +270,8 @@ h2 { margin-bottom: 8px; font-family: Georgia, "Times New Roman", serif; font-si
   .report-summary-card > .button { justify-self: start; }
   .item-edit-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .app-footer { padding: 16px 20px; }
+  .demo-tour-bar { grid-template-columns: 1fr; gap: 10px; inset-inline: 10px; bottom: 74px; width: auto; padding: 13px; }
+  .demo-tour-controls { justify-content: flex-start; }
 }
 
 @media (prefers-reduced-motion: reduce) {

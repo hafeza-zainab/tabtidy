@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { renderView } from '../src/views/index.js'
 import { displayName } from '../src/ui/names.js'
+import { renderLogView } from '../src/views/log.js'
 
 const savedState = (overrides = {}) => ({
   version: 1,
@@ -26,6 +27,14 @@ test('ledger and people show helpful empty states without entries or customers',
   assert.match(renderView('people'), /Your customer list is just getting started/)
 })
 
+test('Log exposes the production-safe prepared sample result and guided demo entry point', () => {
+  setStoredState(savedState())
+  const html = renderLogView()
+  assert.match(html, /Watch the 2\.5-minute demo/)
+  assert.match(html, /Use prepared sample result/)
+  assert.match(html, /data-tour="note-input"/)
+})
+
 test('customer display names use title case without changing stored names', () => {
   assert.equal(displayName('maria santos'), 'Maria Santos')
   assert.equal(displayName("mARIA o'NEIL"), "Maria O'Neil")
@@ -34,7 +43,7 @@ test('customer display names use title case without changing stored names', () =
 test('settings exposes the Private mode toggle and disables cloud test when enabled', () => {
   setStoredState(savedState({ settings: { defaultCurrency: 'USD', privateMode: true, locale: 'en-US' } }))
   const settings = renderView('settings')
-  assert.match(settings, /id="private-mode-toggle" type="checkbox" checked/)
+  assert.match(settings, /id="private-mode-toggle" type="checkbox" data-tour="private-mode-toggle" checked/)
   assert.match(settings, /id="gemini-test" type="button" disabled/)
   assert.match(settings, /Cloud test disabled while Private mode is on/)
 })

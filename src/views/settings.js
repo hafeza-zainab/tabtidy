@@ -11,7 +11,7 @@ export function renderSettingsView() {
     </section>
     <section class="settings-card card">
       <p class="setup-label">PRIVACY</p><h2>Private mode</h2>
-      <label class="private-toggle"><input id="private-mode-toggle" type="checkbox" ${privateMode ? 'checked' : ''}><span>Keep all AI requests on this device</span></label>
+      <label class="private-toggle"><input id="private-mode-toggle" type="checkbox" data-tour="private-mode-toggle" ${privateMode ? 'checked' : ''}><span>Keep all AI requests on this device</span></label>
       <p id="private-mode-explanation" class="muted">${privateMode ? 'Private mode is on. Cloud actions are disabled; parsing uses ONLY_ON_DEVICE.' : 'When enabled, every AI request uses ONLY_ON_DEVICE and cloud actions are disabled.'}</p>
     </section>
     <section class="settings-card card">
@@ -24,7 +24,7 @@ export function renderSettingsView() {
     <section class="settings-card card">
       <p class="setup-label">YOUR DATA</p><h2>Export and import</h2>
       <p class="muted">Exports include your local customers, entries, edit history, and settings. JSON import merges matching record IDs and adds new records.</p>
-      <div class="button-row"><button class="button button-secondary" id="export-json" type="button">Export JSON</button><button class="button button-secondary" id="export-csv" type="button">Export CSV</button><button class="button button-secondary" id="choose-json-import" type="button">Import JSON</button></div>
+      <div class="button-row"><button class="button button-secondary" id="export-json" type="button" data-tour="export-json">Export JSON</button><button class="button button-secondary" id="export-csv" type="button" data-tour="export-csv">Export CSV</button><button class="button button-secondary" id="choose-json-import" type="button">Import JSON</button></div>
       <input id="json-import-file" type="file" accept="application/json,.json" hidden>
       <p id="data-transfer-status" class="muted" role="status" aria-live="polite"></p>
     </section>

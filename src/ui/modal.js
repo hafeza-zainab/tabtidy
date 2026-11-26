@@ -41,7 +41,7 @@ export function createModal() {
           ${reasons.length ? '<p class="preview-reasons"></p>' : ''}
           <pre class="cloud-preview"></pre>
           <div class="preview-actions">
-            <button class="button button-secondary preview-cancel" type="button">Cancel</button>
+            <button class="button button-secondary preview-cancel" type="button" data-tour="preview-cancel">Cancel</button>
             <button class="button button-primary preview-send" type="button">Send to cloud</button>
           </div>
         </div>

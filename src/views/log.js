@@ -9,6 +9,7 @@ import {
 } from '../ledger/store.js'
 import { parseNote, TRANSACTION_SCHEMA, validateTransactions } from '../ai/parseNote.js'
 import { displayName } from '../ui/names.js'
+import { startDemoTour } from '../demo/tour.js'
 
 const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -45,14 +46,15 @@ export function renderLogView() {
       <p class="eyebrow">THE DAILY LOG</p>
       <h1>Your business, in a few words.</h1>
       <p class="page-intro">Write a quick note. Review what TabTidy understood before anything is added to your books.</p>
+      <button class="button button-primary demo-start-button" type="button" data-tour-start>Watch the 2.5-minute demo</button>
     </section>
     <section class="note-entry card">
       <label for="business-note" class="prompt-label">What happened?</label>
-      <textarea id="business-note" class="input note-input" rows="4" placeholder="Sold 3 candles to Maria, $36, she'll pay Friday"></textarea>
+      <textarea id="business-note" class="input note-input" rows="4" placeholder="Sold 3 candles to Maria, $36, she'll pay Friday" data-tour="note-input"></textarea>
       <div class="note-actions">
         <span class="muted shortcut-hint">Ctrl + Enter to parse</span>
         <div class="button-row">
-          ${import.meta.env.DEV ? '<button id="use-sample-result" class="button button-secondary" type="button">Use sample result</button>' : ''}
+          <button id="use-sample-result" class="button button-secondary" type="button" data-tour="sample-result">Use prepared sample result</button>
           <button id="parse-business-note" class="button button-primary" type="button">Parse note</button>
         </div>
       </div>
@@ -125,7 +127,7 @@ function renderCard(transaction, index, source, ms, customers) {
         </label>
       </div>
       <div class="item-edit-list"><p class="field-heading">Line items</p>${items}</div>
-      <div class="confirm-actions"><button class="button button-primary save-transaction" type="button">Save transaction</button></div>
+      <div class="confirm-actions"><button class="button button-primary save-transaction" type="button" data-tour="confirm-save">Save transaction</button></div>
       <p class="card-error" role="status" aria-live="polite"></p>
     </article>
   `
@@ -152,6 +154,7 @@ export function showTransactions(root, transactions, { source, ms }) {
 }
 
 export function bindLogView(root, { runModel, requestCloudApproval, showToast }) {
+  root.querySelector('[data-tour-start]')?.addEventListener('click', () => startDemoTour())
   const textarea = root.querySelector('#business-note')
   const parseButton = root.querySelector('#parse-business-note')
   const status = root.querySelector('#parse-status')
@@ -173,18 +176,19 @@ export function bindLogView(root, { runModel, requestCloudApproval, showToast })
       let result
       if (sample) {
         const customers = findCustomers()
-        const sampleOutput = {
-          transactions: [{
-            type: 'sale',
-            customerName: 'Maria',
-            items: [{ name: 'handmade candles', quantity: 3, unit: 'each', unitPrice: 12 }],
-            totalAmount: 36,
-            currency: null,
-            amountPaid: 0,
-            dueDate: null,
-            ambiguities: [],
-          }],
-        }
+        const lowered = note.toLowerCase()
+        const payment = /\b(payment|paid|received)\b/.test(lowered)
+        const euro = /\b(eur|euro|€)\b/.test(lowered)
+        const sampleOutput = { transactions: [{
+          type: payment ? 'payment' : 'sale',
+          customerName: payment ? 'Maria' : euro ? 'Anika Rao' : 'Maria',
+          items: payment ? [] : [{ name: euro ? 'paper planners' : 'handmade candles', quantity: euro ? 2 : 3, unit: 'each', unitPrice: euro ? 24 : 12 }],
+          totalAmount: payment ? 12 : euro ? 48 : 36,
+          currency: euro ? 'EUR' : null,
+          amountPaid: 0,
+          dueDate: null,
+          ambiguities: [],
+        }] }
         const transactions = validateTransactions(sampleOutput, {
           customers,
           defaultCurrency: settings.defaultCurrency,
@@ -299,14 +303,14 @@ export function bindLogView(root, { runModel, requestCloudApproval, showToast })
     }
   }
 
-  root.querySelectorAll('.save-transaction').forEach((button) => {
-    button.addEventListener('click', () => saveCard(button.closest('.confirm-card')))
-  })
-  root.querySelectorAll('.discard-transaction').forEach((button) => {
-    button.addEventListener('click', () => {
-      button.closest('.confirm-card').remove()
+  root.addEventListener('click', (event) => {
+    const saveButton = event.target.closest('.save-transaction')
+    if (saveButton) saveCard(saveButton.closest('.confirm-card'))
+    const discardButton = event.target.closest('.discard-transaction')
+    if (discardButton) {
+      discardButton.closest('.confirm-card').remove()
       root.querySelector('#confirm-section').hidden = !root.querySelector('.confirm-card')
-    })
+    }
   })
   root.querySelector('#save-all-transactions').addEventListener('click', () => {
     root.querySelectorAll('.confirm-card').forEach((card) => saveCard(card))

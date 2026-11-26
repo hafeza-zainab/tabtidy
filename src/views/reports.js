@@ -86,7 +86,7 @@ export function renderReportsView() {
     </section>
     <section class="report-summary-card card">
       <div><p class="setup-label">OPTIONAL CLOUD SUMMARY</p><h2>Write summary</h2><p class="muted">Only aggregate amounts and currency codes will be shown in the preview. No customer names, item names, or notes are sent.</p>${privateMode ? '<p class="report-privacy-status" role="status">Unavailable while Private mode is on.</p>' : ''}</div>
-      <button id="write-report-summary" class="button button-primary" type="button" ${privateMode || !hasData ? 'disabled' : ''}>Write summary</button>
+      <button id="write-report-summary" class="button button-primary" type="button" data-tour="write-report-summary" ${privateMode || !hasData ? 'disabled' : ''}>Write summary</button>
       <p id="report-summary-result" class="report-summary-result" role="status" aria-live="polite"></p>
     </section>
   `

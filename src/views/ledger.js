@@ -40,13 +40,13 @@ export function renderLedgerView() {
           <label>To <input type="date" name="to"></label>
           <label>Type <select name="type"><option value="">All types</option>${Object.entries(typeLabels).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
           <label>Customer <select name="customer"><option value="">All customers</option>${customerList.map((customer) => `<option value="${escapeHTML(customer.id)}">${escapeHTML(displayName(customer.name))}</option>`).join('')}</select></label>
-          <label>Currency <select name="currency"><option value="">All currencies</option>${currencies.map((currency) => `<option value="${escapeHTML(currency)}">${escapeHTML(currency)}</option>`).join('')}</select></label>
+          <label>Currency <select name="currency" data-tour="ledger-currency-filter"><option value="">All currencies</option>${currencies.map((currency) => `<option value="${escapeHTML(currency)}">${escapeHTML(currency)}</option>`).join('')}</select></label>
         </form>
         <div class="ledger-list">
           ${entries.map((entry) => `
             <article class="ledger-row card" data-ledger-entry data-date="${escapeHTML(entry.date)}" data-type="${escapeHTML(entry.type)}" data-customer="${escapeHTML(entry.customerId ?? '')}" data-currency="${escapeHTML(entry.currency)}">
               <div class="ledger-row-main"><span class="ledger-type">${escapeHTML(typeLabels[entry.type] ?? entry.type)}</span><h3>${escapeHTML(customers.get(entry.customerId) ?? (entry.type === 'expense' ? 'Business expense' : 'No customer'))}</h3><p class="muted">${escapeHTML(entry.date)}${entry.note ? ` · ${escapeHTML(entry.note)}` : ''}</p></div>
-              <div class="ledger-row-actions"><strong class="ledger-amount">${escapeHTML(formatMoney(entry.amountMinor, entry.currency))}<small>${escapeHTML(entry.currency)}</small></strong><button class="button button-secondary entry-details" data-entry-id="${escapeHTML(entry.id)}" type="button">Details</button></div>
+              <div class="ledger-row-actions"><strong class="ledger-amount">${escapeHTML(formatMoney(entry.amountMinor, entry.currency))}<small>${escapeHTML(entry.currency)}</small></strong><button class="button button-secondary entry-details" data-entry-id="${escapeHTML(entry.id)}" data-tour="entry-details" type="button">Details</button></div>
             </article>
           `).join('')}
           <p id="ledger-no-filter-results" class="empty-mini card" hidden>No entries match these filters.</p>
@@ -103,12 +103,12 @@ export function bindLedgerView(root) {
         <label>Paid so far <input name="paid" value="${escapeHTML(moneyInput(entry.paidMinor, entry.currency))}" required></label>
         <label>Due date <input name="dueDate" type="date" value="${escapeHTML(entry.dueDate ?? '')}"></label>
         <label class="wide-field">Note <textarea name="note">${escapeHTML(entry.note)}</textarea></label>
-        <p class="muted wide-field">Saving records the previous values in this entry’s edit history.</p><button class="button button-primary" type="submit">Save changes</button>
+        <p class="muted wide-field">Saving records the previous values in this entry’s edit history.</p><button class="button button-primary" type="submit" data-tour="save-entry-edit">Save changes</button>
       </form>` : `
         <p class="muted">${escapeHTML(entry.date)} · ${escapeHTML(customerName(entry.customerId) || 'No customer')}</p>
         <p>${escapeHTML(entry.note || 'No note')}</p>
         <p>Paid: ${escapeHTML(formatMoney(entry.paidMinor, entry.currency))} · Due: ${escapeHTML(entry.dueDate ?? 'No due date')}</p>
-        <div class="detail-actions"><button type="button" class="button button-secondary" data-edit-entry>Edit</button><button type="button" class="button button-secondary" data-void-entry>Void entry</button></div>
+        <div class="detail-actions"><button type="button" class="button button-secondary" data-edit-entry data-tour="edit-entry">Edit</button><button type="button" class="button button-secondary" data-void-entry data-tour="void-entry">Void entry</button></div>
       `}
       <section class="edit-history"><h3>Edit history (${history.length})</h3>${history.length ? `<ol>${history.slice().reverse().map((record) => `<li><time>${escapeHTML(new Date(record.at).toLocaleString())}</time> · ${escapeHTML(Object.keys(record.changes ?? {}).join(', ') || 'Updated')}</li>`).join('')}</ol>` : '<p class="muted">No edits recorded.</p>'}</section>
     `

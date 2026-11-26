@@ -89,6 +89,15 @@ h2 { margin-bottom: 8px; font-family: Georgia, "Times New Roman", serif; font-si
 .balance-row strong { color: var(--color-primary); font-size: 16px; font-variant-numeric: tabular-nums; }
 .empty-mini { padding: 18px 22px; color: var(--color-muted); }
 .empty-mini p { margin: 0; }
+.model-status { min-height: 1.5em; margin: 9px 0 0; color: var(--color-primary); font-size: 13px; }
+.hybrid-test { display: grid; grid-template-columns: 1fr; align-items: stretch; gap: 12px; }
+.hybrid-test > div:first-child { margin-bottom: 2px; }
+.hybrid-test .prompt-label { margin-bottom: -7px; font-size: 12px; font-weight: 700; }
+.hybrid-test textarea { width: 100%; }
+.mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mode-card { display: grid; align-content: start; gap: 8px; padding: 13px; background: var(--color-surface-soft); border-radius: var(--radius-md); }
+.mode-card .button { justify-self: start; min-height: 36px; padding: 0 12px; font-size: 11px; text-transform: capitalize; }
+.mode-result { min-height: 2.5em; margin: 0; overflow-wrap: anywhere; font-size: 12px; }
 
 @media (max-width: 760px) {
   .app-shell { display: block; padding-bottom: 68px; }
@@ -106,6 +115,8 @@ h2 { margin-bottom: 8px; font-family: Georgia, "Times New Roman", serif; font-si
   .empty-state { min-height: 260px; }
   .setup-check { align-items: flex-start; flex-direction: column; }
   .dev-panel { align-items: flex-start; flex-direction: column; }
+  .hybrid-test { align-items: stretch; }
+  .mode-grid { grid-template-columns: 1fr; }
   .app-footer { padding: 16px 20px; }
 }
 

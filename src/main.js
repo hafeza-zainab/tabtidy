@@ -4,7 +4,7 @@ import { createModal } from './ui/modal.js'
 import { showToast } from './ui/toast.js'
 import { renderView } from './views/index.js'
 import { bindDevView, renderDevView } from './views/dev.js'
-import { geminiModel } from './firebase.js'
+import { getAIStatus, onAIStatusChange, runPrompt, toAIErrorMessage } from './ai/hybrid.js'
 
 const appRoot = document.querySelector('#app')
 const modal = createModal()
@@ -27,7 +27,7 @@ appRoot.innerHTML = `
         <div class="mobile-brand"><span class="brand-mark" aria-hidden="true">t</span> tabtidy</div>
         <button class="status-chip" id="status-chip" type="button" aria-label="AI status: cloud only">
           <span class="status-dot" aria-hidden="true"></span>
-          <span>Cloud only</span>
+          <span id="status-label">Cloud only</span>
         </button>
       </header>
       <div id="view-root" class="view-root" tabindex="-1"></div>
@@ -47,6 +47,7 @@ const routes = [
 
 const navRoot = document.querySelector('#main-nav')
 const viewRoot = document.querySelector('#view-root')
+let cleanupView
 
 navRoot.innerHTML = routes.map(({ id, label, icon }) => `
   <a class="nav-link" href="#${id}" data-route="${id}" ${id === 'log' ? 'aria-current="page"' : ''}>
@@ -61,6 +62,7 @@ function routeFromHash() {
 }
 
 function navigate() {
+  cleanupView?.()
   const route = routeFromHash()
   navRoot.querySelectorAll('.nav-link').forEach((link) => {
     if (link.dataset.route === route) link.setAttribute('aria-current', 'page')
@@ -69,13 +71,12 @@ function navigate() {
 
   viewRoot.innerHTML = route === 'dev' ? renderDevView() : renderView(route)
   viewRoot.focus({ preventScroll: true })
-  bindViewActions(route)
+  cleanupView = bindViewActions(route)
 }
 
 function bindViewActions(route) {
   if (route === 'dev') {
-    bindDevView(viewRoot)
-    return
+    return bindDevView(viewRoot)
   }
   viewRoot.querySelectorAll('[data-navigate]').forEach((button) => {
     button.addEventListener('click', () => { location.hash = button.dataset.navigate })
@@ -88,11 +89,11 @@ function bindViewActions(route) {
       testButton.disabled = true
       result.textContent = 'Contacting Gemini…'
       try {
-        const response = await geminiModel.generateContent('Reply with OK')
-        result.textContent = response.response.text()
+        const response = await runPrompt({ prompt: 'Reply with OK', mode: 'ONLY_IN_CLOUD' })
+        result.textContent = `${response.text} (${response.source}, ${response.ms} ms)`
         showToast('Gemini replied successfully.', 'success')
       } catch (error) {
-        result.textContent = 'Could not reach Gemini. Check your connection and Firebase setup.'
+        result.textContent = toAIErrorMessage(error)
         console.error('Gemini connection check failed:', error)
       } finally {
         testButton.disabled = false
@@ -115,5 +116,26 @@ if (!location.hash) location.hash = '#log'
 navigate()
 
 document.querySelector('#status-chip').addEventListener('click', () => {
-  showToast('Cloud AI is available. On-device status will appear here soon.')
+  const status = getAIStatus()
+  const message = status.state === 'on-device-ready'
+    ? 'The on-device model is ready for private, single-turn prompts.'
+    : status.state === 'downloading'
+      ? `The on-device model is downloading (${Math.round((status.progress ?? 0) * 100)}%).`
+      : 'On-device model is not ready. Cloud AI is available when Firebase setup allows it.'
+  showToast(message)
 })
+
+function updateStatusChip(status) {
+  const label = document.querySelector('#status-label')
+  const chip = document.querySelector('#status-chip')
+  if (!label || !chip) return
+  const text = status.state === 'on-device-ready'
+    ? 'On-device ready'
+    : status.state === 'downloading'
+      ? `Downloading ${Math.round((status.progress ?? 0) * 100)}%`
+      : 'Cloud only'
+  label.textContent = text
+  chip.setAttribute('aria-label', `AI status: ${text}`)
+}
+
+onAIStatusChange(updateStatusChip)

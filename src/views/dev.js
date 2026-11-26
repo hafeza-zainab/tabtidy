@@ -1,6 +1,7 @@
 import { getWhoOwesMe } from '../ledger/balances.js'
 import { formatMoney } from '../ledger/money.js'
-import { addCustomer, addEntry, findCustomers, listEntries } from '../ledger/store.js'
+import { addCustomer, addEntry, findCustomers, getSettings, listEntries } from '../ledger/store.js'
+import { parseNote } from '../ai/parseNote.js'
 import {
   INFERENCE_MODES,
   getAIStatus,
@@ -57,6 +58,20 @@ export function renderDevView() {
           </div>
         `).join('')}
       </div>
+    </section>
+    <section class="dev-panel note-parse card">
+      <div>
+        <p class="setup-label">NOTE PARSING</p>
+        <h2>Inspect structured transactions</h2>
+        <p class="muted">The mock uses an invalid first response and a valid cloud-retry response. It never calls Firebase.</p>
+      </div>
+      <label class="prompt-label" for="parse-note-input">Business note</label>
+      <textarea id="parse-note-input" class="input" rows="3">Sold 3 candles to Maria, $36, she'll pay Friday.</textarea>
+      <div class="parse-actions">
+        <button id="parse-note-live" class="button button-secondary" type="button">Parse with AI</button>
+        <button id="parse-note-mock" class="button button-primary" type="button">Run mock validation and routing</button>
+      </div>
+      <pre id="parse-note-result" class="parse-result" role="status" aria-live="polite">No parse run yet.</pre>
     </section>
     <section class="dev-results" aria-live="polite" aria-labelledby="dev-results-title">
       <div class="section-heading"><div><p class="eyebrow">CURRENT TOTALS</p><h2 id="dev-results-title">Who owes me</h2></div><span id="entry-count" class="count-pill"></span></div>
@@ -152,6 +167,73 @@ export function bindDevView(root) {
         button.disabled = false
       }
     })
+  })
+
+  const parseInput = root.querySelector('#parse-note-input')
+  const parseResult = root.querySelector('#parse-note-result')
+  const liveParseButton = root.querySelector('#parse-note-live')
+  liveParseButton.addEventListener('click', async () => {
+    liveParseButton.disabled = true
+    parseResult.textContent = 'Sending the note to the hybrid model…'
+    try {
+      const settings = getSettings()
+      const result = await parseNote(parseInput.value, {
+        today: today(),
+        defaultCurrency: settings.defaultCurrency,
+        locale: settings.locale,
+        customers: findCustomers(),
+        products: [],
+        runModel: runPrompt,
+      })
+      parseResult.textContent = JSON.stringify(result, null, 2)
+    } catch (error) {
+      parseResult.textContent = error.message
+      console.error('Note parsing failed:', error)
+    } finally {
+      liveParseButton.disabled = false
+    }
+  })
+
+  const mockButton = root.querySelector('#parse-note-mock')
+  mockButton.addEventListener('click', async () => {
+    mockButton.disabled = true
+    parseResult.textContent = 'Running mock responses locally…'
+    const mockCustomers = [{ id: 'mock-maria', name: 'Maria Santos', aliases: ['Maria'] }]
+    const mockCalls = []
+    const mockResponses = [
+      { transactions: [{ type: 'transfer', customerName: 'Maria', items: [], totalAmount: 36, currency: null, amountPaid: 0, dueDate: null, ambiguities: [] }] },
+      { transactions: [{ type: 'sale', customerName: 'Customer A', items: [{ name: 'candles', quantity: 3, unit: 'each', unitPrice: 12 }], totalAmount: 36, currency: null, amountPaid: 0, dueDate: null, ambiguities: [] }] },
+    ]
+    const mockRunner = async (request) => {
+      mockCalls.push(request)
+      const next = mockResponses.shift()
+      return {
+        text: JSON.stringify(next),
+        source: request.mode === 'ONLY_IN_CLOUD' ? 'cloud' : 'on-device',
+        ms: 8,
+      }
+    }
+
+    try {
+      const result = await parseNote(parseInput.value, {
+        today: today(),
+        defaultCurrency: 'USD',
+        customers: mockCustomers,
+        products: ['candles'],
+        runModel: mockRunner,
+      })
+      parseResult.textContent = JSON.stringify({
+        ...result,
+        mockModelCalls: mockCalls.length,
+        firebaseAIRequests: 0,
+        cloudPromptContainsCustomerName: mockCalls[1]?.prompt.includes('Maria') ?? false,
+      }, null, 2)
+    } catch (error) {
+      parseResult.textContent = error.message
+      console.error('Mock note parsing demo failed:', error)
+    } finally {
+      mockButton.disabled = false
+    }
   })
 
   renderDeviceStatus(getAIStatus())

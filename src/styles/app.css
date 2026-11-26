@@ -98,6 +98,11 @@ h2 { margin-bottom: 8px; font-family: Georgia, "Times New Roman", serif; font-si
 .mode-card { display: grid; align-content: start; gap: 8px; padding: 13px; background: var(--color-surface-soft); border-radius: var(--radius-md); }
 .mode-card .button { justify-self: start; min-height: 36px; padding: 0 12px; font-size: 11px; text-transform: capitalize; }
 .mode-result { min-height: 2.5em; margin: 0; overflow-wrap: anywhere; font-size: 12px; }
+.note-parse { display: grid; grid-template-columns: 1fr; align-items: stretch; gap: 12px; }
+.note-parse > div:first-child { margin-bottom: 2px; }
+.note-parse textarea { width: 100%; }
+.parse-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.parse-result { max-height: 360px; margin: 0; padding: 15px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink); background: var(--color-surface-soft); border-radius: var(--radius-sm); font: 12px/1.55 var(--mono); }
 
 @media (max-width: 760px) {
   .app-shell { display: block; padding-bottom: 68px; }

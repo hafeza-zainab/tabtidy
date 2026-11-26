@@ -8,6 +8,7 @@ import { bindLogView, renderLogView } from './views/log.js'
 import { bindLedgerView } from './views/ledger.js'
 import { bindPeopleView } from './views/people.js'
 import { bindSettingsView } from './views/settings.js'
+import { bindReportsView } from './views/reports.js'
 import { getAIStatus, initDeviceModel, onAIStatusChange, runPrompt, toAIErrorMessage } from './ai/hybrid.js'
 import { getSessionLog, onSessionLogChange } from './ai/sessionLog.js'
 import { getSettings } from './ledger/store.js'
@@ -121,12 +122,10 @@ function bindViewActions(route) {
   if (route === 'people') bindPeopleView(viewRoot)
 
   if (route === 'reports') {
-    const openButton = viewRoot.querySelector('[data-open-modal]')
-    openButton?.addEventListener('click', () => modal.open({
-      title: 'Your reports are on the way',
-      body: 'Once you add ledger entries, this space will show your totals and trends.',
-      actionLabel: 'Got it',
-    }))
+    bindReportsView(viewRoot, {
+      runModel: runPrompt,
+      requestCloudApproval: (preview) => modal.confirmCloudPreview(preview),
+    })
   }
 }
 

@@ -74,6 +74,21 @@ h2 { margin-bottom: 8px; font-family: Georgia, "Times New Roman", serif; font-si
 .modal-card { position: relative; padding: 34px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
 .modal-close { position: absolute; top: 12px; right: 14px; width: 34px; height: 34px; color: var(--color-muted); background: transparent; border: 0; cursor: pointer; font-size: 25px; }
 .modal-copy { margin: 0 0 22px; color: var(--color-muted); }
+.dev-panel { display: flex; align-items: center; justify-content: space-between; gap: 22px; margin-bottom: 42px; padding: 25px; }
+.dev-panel h2 { margin-bottom: 7px; font-family: var(--font-sans); font-size: 18px; font-weight: 700; letter-spacing: 0; }
+.dev-panel p { max-width: 520px; margin-bottom: 0; }
+.dev-results { display: grid; gap: 12px; }
+.section-heading { display: flex; align-items: end; justify-content: space-between; margin: 0 0 5px; }
+.section-heading .eyebrow { margin-bottom: 7px; }
+.section-heading h2 { margin-bottom: 0; }
+.count-pill { padding: 5px 10px; color: var(--color-muted); background: var(--color-surface-soft); border-radius: var(--radius-pill); font-size: 11px; }
+.balance-list { display: grid; gap: 9px; }
+.balance-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 19px 22px; }
+.balance-row h3 { margin: 0 0 3px; font-size: 14px; font-weight: 700; }
+.balance-row p { margin: 0; font-size: 12px; }
+.balance-row strong { color: var(--color-primary); font-size: 16px; font-variant-numeric: tabular-nums; }
+.empty-mini { padding: 18px 22px; color: var(--color-muted); }
+.empty-mini p { margin: 0; }
 
 @media (max-width: 760px) {
   .app-shell { display: block; padding-bottom: 68px; }
@@ -90,6 +105,7 @@ h2 { margin-bottom: 8px; font-family: Georgia, "Times New Roman", serif; font-si
   .page-heading { margin-bottom: 30px; }
   .empty-state { min-height: 260px; }
   .setup-check { align-items: flex-start; flex-direction: column; }
+  .dev-panel { align-items: flex-start; flex-direction: column; }
   .app-footer { padding: 16px 20px; }
 }
 

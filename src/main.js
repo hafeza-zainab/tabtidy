@@ -3,6 +3,7 @@ import './styles/app.css'
 import { createModal } from './ui/modal.js'
 import { showToast } from './ui/toast.js'
 import { renderView } from './views/index.js'
+import { bindDevView, renderDevView } from './views/dev.js'
 import { geminiModel } from './firebase.js'
 
 const appRoot = document.querySelector('#app')
@@ -55,6 +56,7 @@ navRoot.innerHTML = routes.map(({ id, label, icon }) => `
 
 function routeFromHash() {
   const requested = location.hash.slice(1).split('/')[0]
+  if (requested === 'dev') return 'dev'
   return routes.some(({ id }) => id === requested) ? requested : 'log'
 }
 
@@ -65,12 +67,16 @@ function navigate() {
     else link.removeAttribute('aria-current')
   })
 
-  viewRoot.innerHTML = renderView(route)
+  viewRoot.innerHTML = route === 'dev' ? renderDevView() : renderView(route)
   viewRoot.focus({ preventScroll: true })
   bindViewActions(route)
 }
 
 function bindViewActions(route) {
+  if (route === 'dev') {
+    bindDevView(viewRoot)
+    return
+  }
   viewRoot.querySelectorAll('[data-navigate]').forEach((button) => {
     button.addEventListener('click', () => { location.hash = button.dataset.navigate })
   })

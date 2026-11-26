@@ -5,6 +5,9 @@ import { showToast } from './ui/toast.js'
 import { renderView } from './views/index.js'
 import { bindDevView, renderDevView } from './views/dev.js'
 import { bindLogView, renderLogView } from './views/log.js'
+import { bindLedgerView } from './views/ledger.js'
+import { bindPeopleView } from './views/people.js'
+import { bindSettingsView } from './views/settings.js'
 import { getAIStatus, onAIStatusChange, runPrompt, toAIErrorMessage } from './ai/hybrid.js'
 
 const appRoot = document.querySelector('#app')
@@ -92,6 +95,7 @@ function bindViewActions(route) {
   })
 
   if (route === 'settings') {
+    bindSettingsView(viewRoot)
     const testButton = viewRoot.querySelector('#gemini-test')
     const result = viewRoot.querySelector('#gemini-result')
     testButton.addEventListener('click', async () => {
@@ -110,6 +114,9 @@ function bindViewActions(route) {
     })
   }
 
+  if (route === 'ledger') bindLedgerView(viewRoot)
+  if (route === 'people') bindPeopleView(viewRoot)
+
   if (route === 'reports') {
     const openButton = viewRoot.querySelector('[data-open-modal]')
     openButton?.addEventListener('click', () => modal.open({
@@ -121,6 +128,9 @@ function bindViewActions(route) {
 }
 
 window.addEventListener('hashchange', navigate)
+window.addEventListener('tabtidy:data-change', () => {
+  if (['ledger', 'people'].includes(routeFromHash())) navigate()
+})
 if (!location.hash) location.hash = '#log'
 navigate()
 

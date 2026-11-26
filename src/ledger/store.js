@@ -151,6 +151,31 @@ export function findCustomers(query = '') {
   return clone(matches)
 }
 
+/** Merge source into target and retain an audit snapshot for every updated entry. */
+export function mergeCustomers(sourceId, targetId) {
+  if (!sourceId || !targetId || sourceId === targetId) throw new TypeError('Choose two different customers to merge.')
+  const state = readState()
+  const source = state.customers.find((customer) => customer.id === sourceId)
+  const targetIndex = state.customers.findIndex((customer) => customer.id === targetId)
+  if (!source || targetIndex < 0) throw new Error('Both customers must exist before merging.')
+  const target = state.customers[targetIndex]
+  const aliases = [...new Set([...target.aliases, source.name, ...source.aliases].filter((alias) => alias.toLocaleLowerCase() !== target.name.toLocaleLowerCase()))]
+  const customers = state.customers.filter((customer) => customer.id !== sourceId)
+  const nextTargetIndex = customers.findIndex((customer) => customer.id === targetId)
+  customers[nextTargetIndex] = { ...target, aliases }
+  const entries = state.entries.map((entry) => {
+    if (entry.customerId !== sourceId) return entry
+    const changes = { customerId: targetId }
+    return {
+      ...entry,
+      ...changes,
+      history: [...(entry.history ?? []), { at: now(), snapshot: clone(entry), changes: clone(changes) }],
+    }
+  })
+  writeState({ ...state, customers, entries })
+  return { sourceId, targetId, entriesMoved: state.entries.filter((entry) => entry.customerId === sourceId).length }
+}
+
 export function getSettings() {
   return clone(readState().settings)
 }

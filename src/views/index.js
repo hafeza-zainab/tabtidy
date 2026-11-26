@@ -1,3 +1,7 @@
+import { renderLedgerView } from './ledger.js'
+import { renderPeopleView } from './people.js'
+import { renderSettingsView } from './settings.js'
+
 const pageCopy = {
   log: {
     eyebrow: 'THE DAILY LOG',
@@ -52,6 +56,9 @@ const pageCopy = {
 }
 
 export function renderView(route) {
+  if (route === 'ledger') return renderLedgerView()
+  if (route === 'people') return renderPeopleView()
+  if (route === 'settings') return renderSettingsView()
   const page = pageCopy[route] ?? pageCopy.log
   const action = route === 'settings'
     ? `<button class="button button-primary" id="gemini-test" type="button">Test connection</button>`

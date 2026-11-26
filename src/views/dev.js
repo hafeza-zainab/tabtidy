@@ -10,6 +10,7 @@ import {
   runPrompt,
   toAIErrorMessage,
 } from '../ai/hybrid.js'
+import { displayName } from '../ui/names.js'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -88,7 +89,7 @@ function paintBalances(root) {
   root.querySelector('#balance-list').innerHTML = balances.length
     ? balances.map((balance) => `
       <article class="balance-row card">
-        <div><h3>${balance.customerName}</h3><p class="muted">${balance.currency} · still owed</p></div>
+        <div><h3>${displayName(balance.customerName)}</h3><p class="muted">${balance.currency} · still owed</p></div>
         <strong>${formatMoney(balance.balanceMinor, balance.currency)}</strong>
       </article>
     `).join('')

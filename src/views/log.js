@@ -8,6 +8,7 @@ import {
   voidEntry,
 } from '../ledger/store.js'
 import { parseNote, TRANSACTION_SCHEMA, validateTransactions } from '../ai/parseNote.js'
+import { displayName } from '../ui/names.js'
 
 const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -21,7 +22,7 @@ const moneyInput = (minor, currency) => {
 }
 
 function customerNameFor(id, customers) {
-  return customers.find((customer) => customer.id === id)?.name ?? 'Unknown customer'
+  return displayName(customers.find((customer) => customer.id === id)?.name ?? 'Unknown customer')
 }
 
 function recentEntriesHTML() {
@@ -77,7 +78,7 @@ function renderCard(transaction, index, source, ms, customers) {
     ? `<div class="ambiguity-note"><strong>Needs a quick check</strong><ul>${transaction.ambiguities.map((item) => `<li>${escapeHTML(item)}</li>`).join('')}</ul></div>`
     : ''
   const customerOptions = customers.map((customer) => `
-    <option value="${escapeHTML(customer.id)}" ${customer.id === transaction.customerId ? 'selected' : ''}>${escapeHTML(customer.name)}</option>
+    <option value="${escapeHTML(customer.id)}" ${customer.id === transaction.customerId ? 'selected' : ''}>${escapeHTML(displayName(customer.name))}</option>
   `).join('')
   const selectedNew = !transaction.customerId ? 'selected' : ''
   const items = transaction.items.length ? transaction.items.map((item, itemIndex) => `
@@ -108,7 +109,7 @@ function renderCard(transaction, index, source, ms, customers) {
           </select>
         </label>
         <label class="new-customer-field ${!transaction.customerId && transaction.type !== 'expense' ? 'needs-attention' : ''}">Customer name
-          <input class="new-customer-name" value="${escapeHTML(transaction.customerName ?? '')}" placeholder="Enter a name or leave blank">
+          <input class="new-customer-name" value="${escapeHTML(displayName(transaction.customerName ?? ''))}" placeholder="Enter a name or leave blank">
         </label>
         <label class="amount-field ${transaction.amountMinor == null ? 'needs-attention' : ''}">Total amount
           <input class="transaction-amount" inputmode="decimal" value="${escapeHTML(moneyInput(transaction.amountMinor, transaction.currency))}" placeholder="Required" aria-required="true">

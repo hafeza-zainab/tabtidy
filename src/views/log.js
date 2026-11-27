@@ -10,6 +10,7 @@ import {
 import { parseNote, TRANSACTION_SCHEMA, validateTransactions } from '../ai/parseNote.js'
 import { displayName } from '../ui/names.js'
 import { startDemoTour } from '../demo/tour.js'
+import { loadSampleData } from '../ledger/samples.js'
 
 const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -30,7 +31,7 @@ function recentEntriesHTML() {
   const customers = findCustomers()
   const entries = listEntries().slice(-5).reverse()
   if (!entries.length) {
-    return '<div class="empty-mini card"><p>Your recent entries will show here after you save a confirmed note.</p></div>'
+    return '<div class="empty-mini card"><p>Your recent entries will show here after you save a confirmed note.</p><button class="button button-secondary" id="load-log-sample-data" type="button">Load sample data</button></div>'
   }
   return entries.map((entry) => `
     <article class="recent-row card">
@@ -46,7 +47,7 @@ export function renderLogView() {
       <p class="eyebrow">THE DAILY LOG</p>
       <h1>Your business, in a few words.</h1>
       <p class="page-intro">Write a quick note. Review what TabTidy understood before anything is added to your books.</p>
-      <button class="button button-primary demo-start-button" type="button" data-tour-start>Watch the 2.5-minute demo</button>
+      <button class="button button-primary demo-start-button" type="button" data-tour-start>Watch the demo</button>
     </section>
     <section class="note-entry card">
       <label for="business-note" class="prompt-label">What happened?</label>
@@ -155,6 +156,10 @@ export function showTransactions(root, transactions, { source, ms }) {
 
 export function bindLogView(root, { runModel, requestCloudApproval, showToast }) {
   root.querySelector('[data-tour-start]')?.addEventListener('click', () => startDemoTour())
+  root.querySelector('#load-log-sample-data')?.addEventListener('click', () => {
+    loadSampleData()
+    updateRecentEntries()
+  })
   const textarea = root.querySelector('#business-note')
   const parseButton = root.querySelector('#parse-business-note')
   const status = root.querySelector('#parse-status')

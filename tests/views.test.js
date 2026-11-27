@@ -30,7 +30,7 @@ test('ledger and people show helpful empty states without entries or customers',
 test('Log exposes the production-safe prepared sample result and guided demo entry point', () => {
   setStoredState(savedState())
   const html = renderLogView()
-  assert.match(html, /Watch the 2\.5-minute demo/)
+  assert.match(html, /Watch the demo/)
   assert.match(html, /Use prepared sample result/)
   assert.match(html, /data-tour="note-input"/)
 })

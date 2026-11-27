@@ -1,6 +1,7 @@
-import { ai } from '../firebase.js'
+import { ai, ensureAppCheckToken } from '../firebase.js'
 import { getGenerativeModel, InferenceMode } from 'firebase/ai'
 import { getAIErrorStatus, toAIErrorMessage } from './errors.js'
+import { requireAppCheckForMode } from './appCheckGate.js'
 import { getSettings } from '../ledger/store.js'
 import { recordAIRequest, recordCloudAvoided } from './sessionLog.js'
 import { routeForPrivacy } from './privateRouting.js'
@@ -147,11 +148,16 @@ export async function runPrompt({ prompt, mode = InferenceMode.PREFER_ON_DEVICE,
     recordCloudAvoided('Private mode blocked a cloud request.')
     throw Object.assign(new Error('Private mode is on. Cloud AI is disabled. Turn off Private mode to use the cloud.'), { code: 'ai/private-mode-blocked' })
   }
-  const resolvedMode = routing.mode
-  const model = createModel(resolvedMode, schema)
+  let resolvedMode = routing.mode
   const startedAt = performance.now()
 
   try {
+    resolvedMode = await requireAppCheckForMode(resolvedMode, {
+      onlyOnDevice: InferenceMode.ONLY_ON_DEVICE,
+      preferOnDevice: InferenceMode.PREFER_ON_DEVICE,
+      ensureToken: ensureAppCheckToken,
+    })
+    const model = createModel(resolvedMode, schema)
     if (resolvedMode !== InferenceMode.ONLY_IN_CLOUD) {
       const initialization = startDeviceInitialization(model, onProgress)
       if (resolvedMode === InferenceMode.ONLY_ON_DEVICE) await initialization

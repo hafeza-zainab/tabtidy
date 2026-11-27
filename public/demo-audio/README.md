@@ -1,6 +1,6 @@
-# Demo narration audio
+# Demo narration assets
 
-Place the original same-origin MP3 narration recordings in this directory:
+The guided demo expects these same-origin MP3 files:
 
 - `step-01.mp3`
 - `step-02.mp3`
@@ -12,4 +12,4 @@ Place the original same-origin MP3 narration recordings in this directory:
 - `step-08.mp3`
 - `step-09.mp3`
 
-The guided tour falls back to its visible captions and a reading-time timer when a recording is not present or cannot be played.
+The narration is AI-generated from the captions in `src/demo/narration.js`; it was not recorded by the author. The generation tool is not identified in the audio metadata or project materials. If an audio file is missing or cannot play, the tour keeps the caption visible and uses a reading-time fallback.

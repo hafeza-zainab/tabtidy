@@ -20,8 +20,8 @@ export function toAIErrorMessage(error) {
   const code = String(error?.code ?? '')
   const status = getAIErrorStatus(error)
 
-  if (/app\s*check|appcheck|attestation|debug token/i.test(`${code} ${message}`)) {
-    return 'App Check rejected the request. Check that this Chrome debug token is registered for this Firebase web app, then reload and try again.'
+  if (/app[-\s]*check|attestation|debug token/i.test(`${code} ${message}`)) {
+    return 'App Check rejected or could not provide a valid token. Cloud AI needs a valid token; check this web app’s App Check provider and registration, then reload and try again. Local records and other views remain available.'
   }
   if (status === 401) {
     return 'Firebase AI Logic returned 401 (unauthorized). Check the Firebase web app configuration and Gemini Developer API setup.'
@@ -36,7 +36,7 @@ export function toAIErrorMessage(error) {
     return 'The request could not reach Firebase. Check your internet connection and try again.'
   }
   if (/language.?model|prompt api|on.device|not.supported|download/i.test(`${code} ${message}`)) {
-    return 'The on-device model is not ready in this Chrome session. Use Chrome 139 or newer, enable the Prompt API flag, and start the model download from the developer page.'
+    return 'The on-device model is not ready in this Chrome session. Use desktop Chrome 139 or newer, enable the Prompt API flag, and prepare the model in Settings.'
   }
   if (/api.*(not enabled|has not been used)|service.disabled/i.test(`${code} ${message}`)) {
     return 'Firebase AI Logic is not enabled for this project yet. Finish its setup in Firebase Console and try again.'

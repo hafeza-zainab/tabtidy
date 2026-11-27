@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { access, readFile, readdir } from 'node:fs/promises'
 import { beginDemoBackup, recoverInterruptedDemo, DEMO_BACKUP_KEY, DEMO_IN_PROGRESS_KEY } from '../src/demo/tourStorage.js'
 import { createTourRunner, estimateNarrationMs } from '../src/demo/tourRunner.js'
 import { narration } from '../src/demo/narration.js'
@@ -42,6 +42,20 @@ test('narration IDs are unique and cover each tour step a to j exactly once', ()
   const covered = narration.flatMap((block) => block.covers)
   assert.deepEqual(covered.slice().sort(), [...'abcdefghij'])
   assert.ok(narration.every((block) => block.audio.startsWith('/demo-audio/step-') && block.caption.length > 0))
+})
+
+test('every narration URL maps to a tracked MP3 asset in the public audio directory', async () => {
+  const audioDirectory = new URL('../public/demo-audio/', import.meta.url)
+  const files = await readdir(audioDirectory)
+  assert.deepEqual(
+    files.filter((name) => /^step-\d{2}\.mp3$/.test(name)).sort(),
+    Array.from({ length: 9 }, (_, index) => `step-${String(index + 1).padStart(2, '0')}.mp3`),
+  )
+  for (const block of narration) {
+    const filename = block.audio.replace(/^\/demo-audio\//, '')
+    assert.ok(files.includes(filename), `${block.audio} should exist`)
+    await access(new URL(filename, audioDirectory))
+  }
 })
 
 class MockAudio {

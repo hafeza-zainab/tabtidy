@@ -204,6 +204,8 @@ export async function startDemoTour({ muted = getRememberedMute(), recording = f
     onStop: () => document.querySelectorAll('dialog[open]:not(.demo-tour-bar)').forEach((dialog) => dialog.close()),
     finalHoldMs: recording ? 2000 : 0,
     onFinish: () => {
+      bar.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', '100')
+      bar.querySelector('[data-tour-progress]').style.width = '100%'
       restoreDemoBackup()
       document.querySelectorAll('dialog[open]:not(.demo-tour-bar)').forEach((dialog) => dialog.close())
       document.querySelectorAll('.tour-focus').forEach((node) => node.classList.remove('tour-focus'))

@@ -3,7 +3,6 @@ import './styles/app.css'
 import { createModal } from './ui/modal.js'
 import { showToast } from './ui/toast.js'
 import { renderView } from './views/index.js'
-import { bindDevView, renderDevView } from './views/dev.js'
 import { bindLogView, renderLogView } from './views/log.js'
 import { bindLedgerView } from './views/ledger.js'
 import { bindPeopleView } from './views/people.js'
@@ -42,8 +41,8 @@ appRoot.innerHTML = `
           <span id="status-label">Cloud only</span>
         </button>
       </header>
-      <aside class="first-run-note" role="note">
-        <strong>Judge setup:</strong> On-device parsing requires desktop Chrome 139+ and the Prompt API flag. Prepare the model in Settings. If this browser or model is unavailable, the status chip shows <strong>Cloud only</strong>; cloud parsing waits for your privacy preview approval.
+      <aside class="first-run-note" id="first-run-note" role="note">
+        On-device parsing needs desktop Chrome 139+, the Prompt API flag, and the model download. Without it, note parsing uses cloud only after the privacy preview is approved. Private mode needs the on-device model.
       </aside>
       <div id="view-root" class="view-root" tabindex="-1"></div>
       <footer class="app-footer">A calmer way to keep the books.</footer>
@@ -73,11 +72,11 @@ navRoot.innerHTML = routes.map(({ id, label, icon }) => `
 
 function routeFromHash() {
   const requested = location.hash.slice(1).split('/')[0]
-  if (requested === 'dev') return 'dev'
+  if (import.meta.env.DEV && requested === 'dev') return 'dev'
   return routes.some(({ id }) => id === requested) ? requested : 'log'
 }
 
-function navigate() {
+async function navigate() {
   cleanupView?.()
   const route = routeFromHash()
   navRoot.querySelectorAll('.nav-link').forEach((link) => {
@@ -85,15 +84,20 @@ function navigate() {
     else link.removeAttribute('aria-current')
   })
 
-  viewRoot.innerHTML = route === 'dev' ? renderDevView() : route === 'log' ? renderLogView() : renderView(route)
+  if (import.meta.env.DEV && route === 'dev') {
+    const devView = await import('./views/dev.js')
+    if (routeFromHash() !== 'dev') return
+    viewRoot.innerHTML = devView.renderDevView()
+    viewRoot.focus({ preventScroll: true })
+    cleanupView = devView.bindDevView(viewRoot)
+    return
+  }
+  viewRoot.innerHTML = route === 'log' ? renderLogView() : renderView(route)
   viewRoot.focus({ preventScroll: true })
   cleanupView = bindViewActions(route)
 }
 
 function bindViewActions(route) {
-  if (route === 'dev') {
-    return bindDevView(viewRoot)
-  }
   if (route === 'log') {
     bindLogView(viewRoot, {
       runModel: runPrompt,
@@ -185,6 +189,7 @@ onSessionLogChange(() => { if (detailsDialog.open) renderAIDetails() })
 function updateStatusChip(status) {
   const label = document.querySelector('#status-label')
   const chip = document.querySelector('#status-chip')
+  const firstRunNote = document.querySelector('#first-run-note')
   if (!label || !chip) return
   const privateMode = getSettings().privateMode === true
   const text = privateMode
@@ -196,6 +201,16 @@ function updateStatusChip(status) {
       : 'Cloud only'
   label.textContent = text
   chip.setAttribute('aria-label', `AI status: ${text}`)
+  if (firstRunNote) {
+    firstRunNote.hidden = !privateMode && status.state === 'on-device-ready'
+    if (status.state === 'downloading') {
+      firstRunNote.textContent = `Preparing the on-device model: ${Math.round((status.progress ?? 0) * 100)}%. Until it is ready, note parsing uses cloud only after the privacy preview is approved. Private mode needs the on-device model.`
+    } else if (privateMode) {
+      firstRunNote.textContent = 'Private mode is on. Cloud requests are disabled; parsing needs the on-device model in this browser.'
+    } else {
+      firstRunNote.textContent = 'On-device parsing needs desktop Chrome 139+, the Prompt API flag, and the model download. Without it, note parsing uses cloud only after the privacy preview is approved. Private mode needs the on-device model.'
+    }
+  }
 }
 
 onAIStatusChange(updateStatusChip)

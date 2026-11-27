@@ -30,6 +30,7 @@ test('Firebase App Check setup catches initialization failures and enables debug
   const source = await readFile(new URL('../src/firebase.js', import.meta.url), 'utf8')
   assert.match(source, /if \(isDev\) self\.FIREBASE_APPCHECK_DEBUG_TOKEN = true/)
   assert.match(source, /new ReCaptchaEnterpriseProvider\(isDev \? \(siteKey \|\| 'local-dev'\) : siteKey\)/)
+  assert.doesNotMatch(source, /ReCaptchaV3Provider/)
   assert.match(source, /try \{[\s\S]*initializeAppCheck[\s\S]*\} catch \{/)
   assert.doesNotMatch(source, /if\s*\(\s*!isDev\s*\)\s*throw/)
 })

@@ -3,7 +3,6 @@ import {
   getToken,
   initializeAppCheck,
   ReCaptchaEnterpriseProvider,
-  ReCaptchaV3Provider,
 } from 'firebase/app-check'
 import { getAI, GoogleAIBackend } from 'firebase/ai'
 
@@ -34,8 +33,6 @@ function markAppCheckFailed() {
 try {
   if (!isDev && !siteKey) throw new Error('Production site key is missing.')
 
-  // Registered provider is reCAPTCHA Enterprise. To switch a v3-registered app, replace this with:
-  // const provider = new ReCaptchaV3Provider(isDev ? (siteKey || 'local-dev') : siteKey)
   const provider = new ReCaptchaEnterpriseProvider(isDev ? (siteKey || 'local-dev') : siteKey)
   appCheck = initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true })
 

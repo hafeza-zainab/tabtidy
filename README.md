@@ -19,8 +19,8 @@ Firebase AI Logic is initialized in [`src/firebase.js`](src/firebase.js) and cal
 ## Local setup
 
 1. Install Node.js and dependencies with `npm install`.
-2. Copy `.env.example` to `.env`, then fill in the Firebase Web app configuration and `VITE_RECAPTCHA_SITE_KEY` for production reCAPTCHA Enterprise. `.env` is ignored by Git. Restart Vite after editing it.
-3. In Firebase Console, enable Firebase AI Logic with the Gemini Developer API. Configure App Check for the Web app. Development uses the App Check debug provider; register the generated browser debug token in Firebase Console. Production uses the reCAPTCHA Enterprise provider and site key.
+2. Copy `.env.example` to `.env`, then fill in the Firebase Web app configuration and `VITE_RECAPTCHA_SITE_KEY` for the production reCAPTCHA Enterprise provider. `.env` is ignored by Git. Restart Vite after editing it.
+3. In Firebase Console, enable Firebase AI Logic with the Gemini Developer API. Configure App Check for the Web app. Development uses the App Check debug token; register the generated browser debug token in Firebase Console. Production uses the reCAPTCHA Enterprise provider and site key.
 4. Run `npm run dev` and open the local URL in desktop Chrome 139+. Enable the Prompt API flag above and use Settings → **Prepare on-device model** to download it.
 
 ```sh
@@ -42,7 +42,7 @@ npx firebase-tools deploy --only hosting
 
 An AI coding assistant helped build TabTidy. The guided demo-tour approach is reused from the author's earlier CampusSync project and was rewritten for TabTidy.
 
-The narration is AI-generated from the script in [`src/demo/narration.js`](src/demo/narration.js), not recorded by the author. The audio files do not identify the generation tool, and the tool name was not supplied in the project materials, so this README cannot name it accurately.
+The narration was generated with **Cartesia text-to-speech** from the script in [`src/demo/narration.js`](src/demo/narration.js); it was not recorded by the author. Cartesia's current Terms limit use to personal, non-commercial purposes unless the subscription tier expressly permits commercial use. Its pricing page lists a commercial-use license on Pro. Cartesia's terms do not specifically classify public competition entries, and the tier used to generate this narration is not recorded here, so confirm the applicable tier and the competition's rules before submission.
 
 TabTidy is distributed under the [Apache License 2.0](LICENSE).
 

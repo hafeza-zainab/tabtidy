@@ -63,11 +63,22 @@ async function go(route) {
   }
 }
 
-async function savePreparedNote(text) {
+async function prepareNoteForReview(text) {
   await typeInto('note-input', text)
   await click('sample-result')
   await pause(350)
+  // Bring the real confirmation card into view and leave it pending for the narration.
+  focus(required('confirm-save'))
+}
+
+async function confirmPreparedNote(reviewMs = 1800) {
+  await pause(reviewMs)
   await click('confirm-save')
+}
+
+async function savePreparedNote(text, { reviewMs = 1800 } = {}) {
+  await prepareNoteForReview(text)
+  await confirmPreparedNote(reviewMs)
 }
 
 function openCaptionBar(recording) {
@@ -117,8 +128,8 @@ export async function startDemoTour({ muted = getRememberedMute(), recording = f
   const started = Date.now()
   let runner
   const steps = [
-    { id: 'a', title: 'Private by design', run: async () => {} },
-    { id: 'b', title: 'Log a sale', run: async () => { await go('log'); await savePreparedNote('Sold 3 candles to Maria, $36, she will pay Friday') } },
+    { id: 'a', title: 'Private by design', run: async () => { await go('log'); await prepareNoteForReview('Sold 3 candles to Maria, $36, she will pay Friday') } },
+    { id: 'b', title: 'Log a sale', run: async () => { await confirmPreparedNote(4500) } },
     { id: 'c', title: 'Payments and currencies', run: async () => { await savePreparedNote('Payment received from Maria, $12'); await savePreparedNote('Sold two planners to Anika Rao, EUR 48') } },
     { id: 'd', title: 'You decide what leaves', run: async () => {
       const note = 'Sold an item to Zoe Rivera, call 415-555-0198'

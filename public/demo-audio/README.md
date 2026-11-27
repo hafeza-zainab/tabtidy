@@ -12,4 +12,4 @@ The guided demo expects these same-origin MP3 files:
 - `step-08.mp3`
 - `step-09.mp3`
 
-The narration is AI-generated from the captions in `src/demo/narration.js`; it was not recorded by the author. The generation tool is not identified in the audio metadata or project materials. If an audio file is missing or cannot play, the tour keeps the caption visible and uses a reading-time fallback.
+The narration was generated with **Cartesia text-to-speech** from the captions in `src/demo/narration.js`; it was not recorded by the author. Cartesia's current Terms limit use to personal, non-commercial purposes unless the subscription tier expressly permits commercial use. The terms do not specifically classify public competition entries, so confirm the tier used and the competition rules before submission. If an audio file is missing or cannot play, the tour keeps the caption visible and uses a reading-time fallback.

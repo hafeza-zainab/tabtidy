@@ -67,9 +67,9 @@ npx firebase-tools deploy --only hosting
 
 The deploy command is listed for release preparation; it has not been run as part of this setup.
 
-## AI assistance
+## AI assistance disclosure
 
-An AI coding assistant helped build TabTidy. The project owner remains responsible for reviewing the implementation, configuration, and release.
+An AI coding assistant helped build TabTidy. The project owner remains responsible for reviewing the implementation, configuration, and release. The demo narration audio is an original recording by the author.
 
 ## What was built during the submission period (from Nov 11, 2026)
 

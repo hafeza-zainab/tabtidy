@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { beginDemoBackup, recoverInterruptedDemo, DEMO_BACKUP_KEY, DEMO_IN_PROGRESS_KEY } from '../src/demo/tourStorage.js'
-import { createTourRunner } from '../src/demo/tourRunner.js'
+import { createTourRunner, estimateNarrationMs } from '../src/demo/tourRunner.js'
+import { narration } from '../src/demo/narration.js'
 
 function memoryStorage(initial = {}) {
   const values = new Map(Object.entries(initial))
@@ -35,32 +37,127 @@ test('interrupted demo recovery returns to a genuinely empty store', () => {
   assert.equal(storage.getItem('tabtidy.data'), null)
 })
 
-test('tour runner continues after a missing step target and supports skipping', async () => {
-  const stepsSeen = []
-  const executed = []
+test('narration IDs are unique and cover each tour step a to j exactly once', () => {
+  assert.equal(new Set(narration.map((block) => block.id)).size, narration.length)
+  const covered = narration.flatMap((block) => block.covers)
+  assert.deepEqual(covered.slice().sort(), [...'abcdefghij'])
+  assert.ok(narration.every((block) => block.audio.startsWith('/demo-audio/step-') && block.caption.length > 0))
+})
+
+class MockAudio {
+  static instances = []
+  static failFiles = new Set()
+
+  constructor(src) {
+    this.src = src
+    this.duration = 2
+    this.volume = 1
+    this.muted = false
+    this.paused = true
+    this.listeners = new Map()
+    MockAudio.instances.push(this)
+  }
+  addEventListener(type, listener, options = {}) {
+    const listeners = this.listeners.get(type) ?? []
+    listeners.push({ listener, once: options.once })
+    this.listeners.set(type, listeners)
+  }
+  emit(type) {
+    const listeners = this.listeners.get(type) ?? []
+    this.listeners.set(type, listeners.filter((entry) => !entry.once))
+    for (const entry of listeners) entry.listener(new Event(type))
+  }
+  load() {
+    queueMicrotask(() => this.emit(MockAudio.failFiles.has(this.src) ? 'error' : 'loadedmetadata'))
+  }
+  play() { this.paused = false; this.playCount = (this.playCount ?? 0) + 1; return Promise.resolve() }
+  pause() { this.paused = true }
+  end() { this.paused = true; this.emit('ended') }
+}
+
+async function until(condition, timeoutMs = 500) {
+  const deadline = Date.now() + timeoutMs
+  while (!condition() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 1))
+  assert.ok(condition(), 'condition did not become true before timeout')
+}
+
+test('runner waits for narration end after actions finish and preloads the next same-origin file', async () => {
+  MockAudio.instances = []
+  const started = []
+  const steps = [{ id: 'a', run: () => {} }, { id: 'b', run: () => {} }]
+  const blocks = [
+    { id: 'audio-a', audio: '/demo-audio/mock-a.mp3', caption: 'A caption long enough.', covers: ['a'] },
+    { id: 'audio-b', audio: '/demo-audio/mock-b.mp3', caption: 'Another caption.', covers: ['b'] },
+  ]
+  const runner = createTourRunner(steps, blocks, { audioFactory: (src) => new MockAudio(src), onBlock: (block) => started.push(block.id) })
+  const done = runner.start()
+  await until(() => MockAudio.instances.length >= 2 && started.length === 1)
+  assert.deepEqual(started, ['audio-a'])
+  assert.equal(MockAudio.instances[0].playCount, 1)
+  assert.equal(MockAudio.instances[1].src, '/demo-audio/mock-b.mp3')
+  MockAudio.instances[0].end()
+  await until(() => started.length === 2)
+  runner.stop()
+  await done
+})
+
+test('missing narration warns once and completes with a caption reading-time fallback', async () => {
+  MockAudio.instances = []
+  MockAudio.failFiles = new Set(['/demo-audio/missing-test.mp3'])
   const warnings = []
   const originalWarn = console.warn
   console.warn = (...args) => warnings.push(args)
-  let runner
-  runner = createTourRunner([
-    { title: 'missing target', durationMs: 1000, run: () => { throw new Error('target missing') } },
-    { title: 'skip this', durationMs: 5000 },
-    { title: 'final', durationMs: 0, run: () => executed.push('final') },
-  ], { onStep: (step) => { stepsSeen.push(step.title); if (step.title === 'skip this') runner.skipStep() } })
-  try { await runner.start() } finally { console.warn = originalWarn }
-  assert.deepEqual(stepsSeen, ['missing target', 'skip this', 'final'])
-  assert.deepEqual(executed, ['final'])
+  try {
+    const runner = createTourRunner([{ id: 'a', run: () => {} }], [
+      { id: 'missing', audio: '/demo-audio/missing-test.mp3', caption: 'fallback caption', covers: ['a'] },
+    ], { audioFactory: (src) => new MockAudio(src), fallbackMs: () => 20 })
+    await runner.start()
+  } finally {
+    console.warn = originalWarn
+    MockAudio.failFiles = new Set()
+  }
   assert.equal(warnings.length, 1)
+  assert.equal(estimateNarrationMs(''), 4000)
+  assert.equal(estimateNarrationMs('12345678901234567890'), 4000)
 })
 
-test('tour runner pauses its dwell time and stops cleanly', async () => {
-  const visited = []
-  const runner = createTourRunner([{ title: 'pause', durationMs: 100, run: () => visited.push('ran') }, { title: 'after', durationMs: 0, run: () => visited.push('after') }])
-  const finished = runner.start()
-  runner.pause()
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  assert.equal(runner.paused, true)
-  runner.resume()
-  await finished
-  assert.deepEqual(visited, ['ran', 'after'])
+test('pause/resume, skip, stop, mute, and volume control mocked audio', async () => {
+  MockAudio.instances = []
+  const steps = [
+    { id: 'a', run: async ({ wait }) => wait(80) },
+    { id: 'b', run: async ({ wait }) => wait(80) },
+    { id: 'c', run: async ({ wait }) => wait(80) },
+  ]
+  const blocks = ['a', 'b', 'c'].map((id) => ({ id: `block-${id}`, audio: `/demo-audio/control-${id}.mp3`, caption: id, covers: [id] }))
+  let runner
+  runner = createTourRunner(steps, blocks, { audioFactory: (src) => new MockAudio(src) })
+  const done = runner.start()
+  try {
+    await until(() => MockAudio.instances.length >= 2 && MockAudio.instances[0].playCount)
+    runner.pause()
+    assert.equal(runner.paused, true)
+    assert.equal(MockAudio.instances[0].paused, true)
+    runner.setMuted(true)
+    runner.setVolume(0.35)
+    assert.equal(MockAudio.instances[0].muted, true)
+    assert.equal(MockAudio.instances[0].volume, 0.35)
+    runner.resume()
+    assert.equal(runner.paused, false)
+    assert.ok(MockAudio.instances[0].playCount >= 2)
+    runner.skipStep()
+    await until(() => MockAudio.instances.some((audio) => audio.src.endsWith('control-b.mp3') && audio.playCount))
+    MockAudio.instances.find((audio) => audio.src.endsWith('control-b.mp3')).end()
+    await until(() => MockAudio.instances.some((audio) => audio.src.endsWith('control-c.mp3') && audio.playCount))
+  } finally {
+    runner.stop()
+    await done
+  }
+  assert.equal(runner.stopped, true)
+  assert.ok(MockAudio.instances.every((audio) => audio.paused))
+})
+
+test('tour wiring contains no AI model or external-fetch calls', async () => {
+  const source = await readFile(new URL('../src/demo/tour.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /\b(fetch|runPrompt|generateContent|speechSynthesis)\b/)
+  assert.match(source, /sample-result/)
 })

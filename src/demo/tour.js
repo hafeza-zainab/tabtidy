@@ -2,11 +2,15 @@ import { clearAllData, getSettings } from '../ledger/store.js'
 import { loadSampleData } from '../ledger/samples.js'
 import { prepareCloudRetry } from '../ai/parseNote.js'
 import { beginDemoBackup, restoreDemoBackup } from './tourStorage.js'
-import { createTourRunner } from './tourRunner.js'
+import { createTourRunner, estimateNarrationMs } from './tourRunner.js'
+import { narration } from './narration.js'
 
 const target = (name) => document.querySelector(`[data-tour="${name}"]`)
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const TOTAL_MS = 134_000
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const MUTE_CHOICE_KEY = 'tabtidy.demo.muted'
+const TOTAL_MS = narration.reduce((total, block) => total + estimateNarrationMs(block.caption), 0)
+let activeWait
+const pause = (ms) => activeWait ? activeWait(ms) : sleep(ms)
 
 function required(name) {
   const node = target(name)
@@ -22,6 +26,7 @@ function focus(node) {
     activeBar.close()
     activeBar.show()
   }
+  document.querySelectorAll('.tour-focus').forEach((current) => current.classList.remove('tour-focus'))
   node.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' })
   node.classList.add('tour-focus')
   node.focus?.({ preventScroll: true })
@@ -65,10 +70,10 @@ async function savePreparedNote(text) {
   await click('confirm-save')
 }
 
-function openCaptionBar() {
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+function openCaptionBar(recording) {
   const bar = document.createElement('dialog')
   bar.className = 'demo-tour-bar'
+  if (recording) bar.classList.add('recording-mode')
   bar.setAttribute('role', 'region')
   bar.setAttribute('aria-label', 'TabTidy guided demo')
   bar.innerHTML = `
@@ -76,24 +81,25 @@ function openCaptionBar() {
       <strong data-tour-title></strong><p data-tour-caption></p>
     </div>
     <div class="demo-tour-meta"><span data-tour-time>0:00 elapsed</span><div class="demo-tour-progress" role="progressbar" aria-label="Demo progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span data-tour-progress></span></div></div>
-    <div class="demo-tour-controls"><button type="button" data-tour-pause>Pause</button><button type="button" data-tour-skip>Skip step</button><button type="button" data-tour-stop>Stop</button></div>
+    <div class="demo-tour-controls"><button type="button" data-tour-pause>Pause</button><button type="button" data-tour-skip>Skip step</button><button type="button" data-tour-mute aria-pressed="false">Mute</button><label class="demo-volume">Volume <input type="range" min="0" max="1" step="0.05" value="0.8" data-tour-volume aria-label="Narration volume"></label><button type="button" data-tour-stop>Stop</button></div>
   `
   document.body.append(bar)
   bar.show()
   activeBar = bar
-  const setCaption = (title, caption, index, total) => {
-    bar.querySelector('[data-tour-title]').textContent = `${index + 1} / ${total} · ${title}`
-    bar.querySelector('[data-tour-caption]').textContent = caption
-    const progress = Math.round((index / total) * 100)
-    bar.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', String(progress))
-    bar.querySelector('[data-tour-progress]').style.width = `${progress}%`
-  }
-  return { bar, setCaption, reduced }
+  return { bar }
 }
 
 let active = false
 
-export function startDemoTour() {
+function getRememberedMute() {
+  try { return localStorage.getItem(MUTE_CHOICE_KEY) === 'true' } catch { return false }
+}
+
+function rememberMute(value) {
+  try { localStorage.setItem(MUTE_CHOICE_KEY, String(Boolean(value))) } catch { /* captions still provide the full tour */ }
+}
+
+export async function startDemoTour({ muted = getRememberedMute(), recording = false } = {}) {
   if (active) return
   active = true
   try {
@@ -107,15 +113,14 @@ export function startDemoTour() {
     return
   }
 
-  const { bar, setCaption } = openCaptionBar()
+  const { bar } = openCaptionBar(recording)
   const started = Date.now()
-  let cumulative = 0
   let runner
   const steps = [
-    { title: 'Private by design', caption: 'TabTidy helps tiny and home businesses keep simple books. Your records stay in this browser.', durationMs: 10_000, run: async () => {} },
-    { title: 'Log a sale', caption: 'We type into the real Log form, then use a prepared result so this demo is instant and offline.', durationMs: 18_000, run: async () => { await go('log'); await savePreparedNote('Sold 3 candles to Maria, $36, she will pay Friday') } },
-    { title: 'Payments and currencies', caption: 'Record a received payment and a EUR sale. TabTidy keeps each currency separate.', durationMs: 16_000, run: async () => { await savePreparedNote('Payment received from Maria, $12'); await savePreparedNote('Sold two planners to Anika Rao, EUR 48') } },
-    { title: 'You decide what leaves', caption: 'A new name and phone number are masked locally. This preview is cancelled; nothing is sent.', durationMs: 16_000, run: async () => {
+    { id: 'a', title: 'Private by design', run: async () => {} },
+    { id: 'b', title: 'Log a sale', run: async () => { await go('log'); await savePreparedNote('Sold 3 candles to Maria, $36, she will pay Friday') } },
+    { id: 'c', title: 'Payments and currencies', run: async () => { await savePreparedNote('Payment received from Maria, $12'); await savePreparedNote('Sold two planners to Anika Rao, EUR 48') } },
+    { id: 'd', title: 'You decide what leaves', run: async () => {
       const note = 'Sold an item to Zoe Rivera, call 415-555-0198'
       await typeInto('note-input', note)
       const redacted = prepareCloudRetry(note, [])
@@ -123,10 +128,8 @@ export function startDemoTour() {
       await pause(300)
       await click('preview-cancel')
       await result
-      document.body.append(bar)
-      bar.querySelector('[data-tour-caption]').textContent = 'Cancelled. Nothing was sent.'
     } },
-    { title: 'Ledger details', caption: 'Filter entries by currency, open a real entry, save an edit to create history, then void an entry.', durationMs: 16_000, run: async () => {
+    { id: 'e', title: 'Ledger details', run: async () => {
       await go('ledger')
       const currency = required('ledger-currency-filter')
       focus(currency); currency.value = 'USD'; currency.dispatchEvent(new Event('change', { bubbles: true }))
@@ -143,40 +146,46 @@ export function startDemoTour() {
       try { await click('void-entry') } finally { window.confirm = confirm }
       await pause(300)
     } },
-    { title: 'People and balances', caption: 'Balances remain grouped by currency. Record a payment using the customer’s actual payment form.', durationMs: 14_000, run: async () => {
+    { id: 'f', title: 'People and balances', run: async () => {
       await go('people'); await click('record-payment')
       const form = required('record-payment-form')
       const amount = form.elements.amount; focus(amount); amount.value = '5'; amount.dispatchEvent(new Event('input', { bubbles: true }))
       const submit = form.querySelector('[type="submit"]'); if (!submit) throw new Error('Missing payment submit button')
       await clickNode(submit)
     } },
-    { title: 'Reports at a glance', caption: 'Weekly and monthly totals, balances, and item rankings stay grouped by currency. We will not send this report.', durationMs: 12_000, run: async () => {
+    { id: 'g', title: 'Reports at a glance', run: async () => {
       await go('reports'); const button = required('write-report-summary'); focus(button)
     } },
-    { title: 'Private mode', caption: 'Private mode forces local inference and disables cloud actions. We turn it on, then restore it to off.', durationMs: 10_000, run: async () => {
+    { id: 'h', title: 'Private mode', run: async () => {
       await go('settings'); const toggle = required('private-mode-toggle'); focus(toggle)
       if (!getSettings().privateMode) toggle.click()
       await pause(450)
       if (getSettings().privateMode) toggle.click()
     } },
-    { title: 'How this ran', caption: 'This panel shows only real session activity. The tour uses prepared samples and adds no fake AI rows.', durationMs: 12_000, run: async () => {
+    { id: 'i', title: 'How this ran', run: async () => {
       const chip = document.querySelector('#status-chip'); if (!chip) throw new Error('Missing AI status chip')
       focus(chip); chip.click(); await pause(300)
       const close = document.querySelector('#close-ai-details'); if (!close) throw new Error('Missing session panel close button')
       await pause(1800); close.click()
     } },
-    { title: 'Your records, your call', caption: 'Export JSON or CSV whenever you need a backup. TabTidy is for tiny and home businesses; hybrid AI keeps routine notes local and asks before cloud use.', durationMs: 10_000, run: async () => {
+    { id: 'j', title: 'Your records, your call', run: async () => {
       await go('settings'); await click('export-json')
     } },
   ]
 
-  // Keep the total close to the intended 2.5–3 minute window, including UI actions.
-  cumulative = steps.reduce((sum, step) => sum + step.durationMs, 0)
-  runner = createTourRunner(steps, {
-    onStep: (step, index, total) => {
-      setCaption(step.title, step.caption, index, total)
-      const progress = Math.round((steps.slice(0, index).reduce((sum, item) => sum + item.durationMs, 0) / cumulative) * 100)
-      bar.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', String(progress))
+  runner = createTourRunner(steps, narration, {
+    muted,
+    volume: Number(bar.querySelector('[data-tour-volume]').value),
+    devMode: import.meta.env.DEV,
+    onBlock: (block, index, total) => {
+      bar.querySelector('[data-tour-caption]').textContent = block.caption
+      bar.querySelector('[data-tour-title]').textContent = `Narration ${index + 1} of ${total}`
+      const percent = Math.round((index / total) * 100)
+      bar.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', String(percent))
+      bar.querySelector('[data-tour-progress]').style.width = `${percent}%`
+    },
+    onStep: (step, _stepIndex, _count, blockIndex) => {
+      bar.querySelector('[data-tour-title]').textContent = `${String.fromCharCode(65 + steps.findIndex((item) => item.id === step.id)).toUpperCase()} · ${step.title} · narration ${blockIndex + 1} of ${narration.length}`
     },
     onElapsed: (elapsed) => {
       const seconds = Math.floor(elapsed / 1000)
@@ -185,16 +194,27 @@ export function startDemoTour() {
       bar.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', String(progress))
       bar.querySelector('[data-tour-progress]').style.width = `${progress}%`
     },
+    onMuteChange: (value) => {
+      rememberMute(value)
+      const button = bar.querySelector('[data-tour-mute]')
+      button.textContent = value ? 'Unmute' : 'Mute'
+      button.setAttribute('aria-pressed', String(value))
+    },
+    onSkip: () => document.querySelectorAll('dialog[open]:not(.demo-tour-bar)').forEach((dialog) => dialog.close()),
+    onStop: () => document.querySelectorAll('dialog[open]:not(.demo-tour-bar)').forEach((dialog) => dialog.close()),
+    finalHoldMs: recording ? 2000 : 0,
     onFinish: () => {
       restoreDemoBackup()
       document.querySelectorAll('dialog[open]:not(.demo-tour-bar)').forEach((dialog) => dialog.close())
       document.querySelectorAll('.tour-focus').forEach((node) => node.classList.remove('tour-focus'))
+      bar.close()
       bar.remove()
       activeBar = null
+      activeWait = null
       active = false
       location.hash = '#log'
       window.dispatchEvent(new Event('tabtidy:data-change'))
-      if (Date.now() - started > TOTAL_MS + 20_000) console.info('Demo tour took longer than its 2.5–3 minute target.')
+      if (Date.now() - started > TOTAL_MS + 30_000) console.info('Demo tour exceeded its narration-based duration estimate.')
     },
   })
 
@@ -204,9 +224,23 @@ export function startDemoTour() {
     else { runner.pause(); pauseButton.textContent = 'Resume' }
   })
   bar.querySelector('[data-tour-skip]').addEventListener('click', () => runner.skipStep())
+  const muteButton = bar.querySelector('[data-tour-mute]')
+  muteButton.textContent = muted ? 'Unmute' : 'Mute'
+  muteButton.setAttribute('aria-pressed', String(Boolean(muted)))
+  muteButton.addEventListener('click', () => runner.setMuted(!runner.muted))
+  bar.querySelector('[data-tour-volume]').addEventListener('input', (event) => runner.setVolume(event.currentTarget.value))
   bar.querySelector('[data-tour-stop]').addEventListener('click', () => runner.stop())
   const onKey = (event) => { if (event.key === 'Escape') runner.stop() }
   window.addEventListener('keydown', onKey)
+  activeWait = runner.wait
+  if (recording) {
+    void runner.prime()
+    bar.querySelector('[data-tour-title]').textContent = 'Recording mode'
+    for (let seconds = 3; seconds > 0; seconds -= 1) {
+      bar.querySelector('[data-tour-caption]').textContent = `Starting in ${seconds}…`
+      try { await pause(1000) } catch { break }
+    }
+  }
   const finish = runner.start()
   finish.finally(() => window.removeEventListener('keydown', onKey))
 }
@@ -218,7 +252,20 @@ async function clickNode(node) {
 export function startDemoTourFromUrl() {
   const url = new URL(location.href)
   if (url.searchParams.get('demo') !== '1') return
+  const recording = url.searchParams.get('rec') === '1'
   url.searchParams.delete('demo')
   history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
-  setTimeout(startDemoTour, 100)
+  const overlay = document.createElement('div')
+  overlay.className = 'demo-start-overlay'
+  overlay.setAttribute('role', 'dialog')
+  overlay.setAttribute('aria-modal', 'true')
+  overlay.setAttribute('aria-labelledby', 'demo-start-title')
+  overlay.innerHTML = `<div class="demo-start-card"><p class="eyebrow">TABTIDY GUIDED TOUR</p><h2 id="demo-start-title">Ready for the demo?</h2><p>Choose narration or captions only. Your real data is backed up and restored when the tour ends.</p><div class="button-row"><button type="button" class="button button-primary" data-start-sound>Start demo with sound</button><button type="button" class="button button-secondary" data-start-muted>Start without sound</button></div></div>`
+  document.body.append(overlay)
+  overlay.querySelector('[data-start-sound]').addEventListener('click', () => {
+    rememberMute(false); overlay.remove(); startDemoTour({ muted: false, recording })
+  })
+  overlay.querySelector('[data-start-muted]').addEventListener('click', () => {
+    rememberMute(true); overlay.remove(); startDemoTour({ muted: true, recording })
+  })
 }

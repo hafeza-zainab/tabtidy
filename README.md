@@ -2,7 +2,9 @@
 
 **Plain, privacy-conscious bookkeeping for tiny and home businesses around the world.**
 
-Live demo: [LIVE URL]
+Live demo: https://tabtidy-m8kd.onrender.com
+
+The free Render service may sleep when idle, so the first visit after a quiet period can take a while to wake up. Open the site and wait for it to load before recording or judging.
 
 ## Judge quick start
 

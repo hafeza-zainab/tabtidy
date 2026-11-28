@@ -12,10 +12,12 @@ import { getAIStatus, initDeviceModel, onAIStatusChange, runPrompt, toAIErrorMes
 import { getSessionLog, onSessionLogChange } from './ai/sessionLog.js'
 import { getSettings } from './ledger/store.js'
 import { recoverInterruptedDemo } from './demo/tourStorage.js'
+import { createSampleSession } from './demo/sampleSession.js'
 import { startDemoTourFromUrl } from './demo/tour.js'
 
 // Restore the user's pre-demo data before any view reads local storage.
 try { recoverInterruptedDemo() } catch (error) { console.error('Could not recover interrupted demo data:', error) }
+let demoSampleSessionActive = false
 
 const appRoot = document.querySelector('#app')
 const modal = createModal()
@@ -142,6 +144,7 @@ function bindViewActions(route) {
 }
 
 window.addEventListener('hashchange', navigate)
+window.addEventListener('tabtidy:demo-refresh', navigate)
 window.addEventListener('tabtidy:data-change', () => {
   if (['ledger', 'people', 'reports'].includes(routeFromHash())) navigate()
 })
@@ -158,17 +161,18 @@ window.addEventListener('tabtidy:demo-preview', async (event) => {
 
 function renderAIDetails() {
   const content = document.querySelector('#ai-details-content')
-  const stats = getSessionLog()
+  const stats = demoSampleSessionActive ? createSampleSession() : getSessionLog()
   const settings = getSettings()
   const average = (value) => value == null ? '—' : `${value} ms`
   content.innerHTML = `
     <p class="eyebrow">AI SESSION</p><h2>How this ran</h2>
+    ${demoSampleSessionActive ? '<p class="sample-session-banner">Sample session · illustrative rows, not real requests</p>' : ''}
     <div class="ai-session-stats">
       <p><span>On-device calls</span><strong>${stats.onDeviceCount}</strong><small>Average ${average(stats.onDeviceAverageMs)}</small></p>
       <p><span>Cloud calls</span><strong>${stats.cloudCount}</strong><small>Average ${average(stats.cloudAverageMs)}</small></p>
       <p><span>Cloud calls avoided</span><strong>${stats.cloudAvoidedCount}</strong><small>${settings.privateMode ? 'Private mode is active' : 'Includes declined previews'}</small></p>
     </div>
-    <p class="muted privacy-note">Customer names are masked before any cloud call. Request text is not stored in this session log.</p>
+    <p class="muted privacy-note">${demoSampleSessionActive ? 'These sample rows are separate from the real session log and are never recorded as AI requests.' : 'Customer names are masked before any cloud call. Request text is not stored in this session log.'}</p>
     <h3>Last 10 requests</h3>
     ${stats.requests.length ? `<ol class="ai-request-list">${stats.requests.map((request) => `<li><span>${escapeHTML(request.path.replaceAll('-', ' '))}</span><time>${escapeHTML(new Date(request.at).toLocaleTimeString())}</time><small>${escapeHTML(request.outcome)} · ${request.ms} ms</small></li>`).join('')}</ol>` : '<p class="muted">No AI requests recorded in this session.</p>'}
   `
@@ -179,6 +183,10 @@ function escapeHTML(value) {
 }
 
 const detailsDialog = document.querySelector('#ai-details-dialog')
+window.addEventListener('tabtidy:sample-session', (event) => {
+  demoSampleSessionActive = event.detail?.active === true
+  if (detailsDialog.open) renderAIDetails()
+})
 document.querySelector('#status-chip').addEventListener('click', () => {
   renderAIDetails()
   detailsDialog.showModal()

@@ -5,6 +5,8 @@ import { beginDemoBackup, recoverInterruptedDemo, DEMO_BACKUP_KEY, DEMO_IN_PROGR
 import { createTourRunner, estimateNarrationMs } from '../src/demo/tourRunner.js'
 import { narration } from '../src/demo/narration.js'
 import { formatTourStepTitle } from '../src/demo/tour.js'
+import { createSampleSession } from '../src/demo/sampleSession.js'
+import { getSessionLog } from '../src/ai/sessionLog.js'
 
 function memoryStorage(initial = {}) {
   const values = new Map(Object.entries(initial))
@@ -43,6 +45,12 @@ test('narration IDs are unique and cover each tour step a to j exactly once', ()
   const covered = narration.flatMap((block) => block.covers)
   assert.deepEqual(covered.slice().sort(), [...'abcdefghij'])
   assert.ok(narration.every((block) => block.audio.startsWith('/demo-audio/step-') && block.caption.length > 0))
+  for (const block of narration) {
+    assert.ok(Array.isArray(block.cues) && block.cues.length > 0)
+    assert.ok(block.cues.every((cue) => Number.isFinite(cue.at) && cue.at >= 0 && cue.at <= 1 && typeof cue.action === 'string'))
+    assert.ok(block.covers.every((step) => block.cues.some((cue) => cue.action === step)))
+    assert.deepEqual(block.cues.map((cue) => cue.at), block.cues.map((cue) => cue.at).slice().sort((a, b) => a - b))
+  }
 })
 
 test('every narration URL maps to a tracked MP3 asset in the public audio directory', async () => {
@@ -62,10 +70,11 @@ test('every narration URL maps to a tracked MP3 asset in the public audio direct
 class MockAudio {
   static instances = []
   static failFiles = new Set()
+  static duration = 2
 
   constructor(src) {
     this.src = src
-    this.duration = 2
+    this.duration = MockAudio.duration
     this.volume = 1
     this.muted = false
     this.paused = true
@@ -108,6 +117,7 @@ test('runner waits for narration end after actions finish and preloads the next 
   const done = runner.start()
   await until(() => MockAudio.instances.length >= 2 && started.length === 1)
   assert.deepEqual(started, ['audio-a'])
+  await until(() => MockAudio.instances[0].playCount === 1)
   assert.equal(MockAudio.instances[0].playCount, 1)
   assert.equal(MockAudio.instances[1].src, '/demo-audio/mock-b.mp3')
   MockAudio.instances[0].end()
@@ -202,13 +212,72 @@ test('tour runner keeps a privacy preview action pending until narration ends', 
   assert.equal(previewVisible, false)
 })
 
+test('tour runner starts each cue at its audio-duration fraction', async () => {
+  MockAudio.instances = []
+  MockAudio.duration = 0.12
+  const cues = []
+  const runner = createTourRunner([
+    { id: 'a', run: async ({ waitForCue }) => { cues.push(['a', Date.now()]); await waitForCue('middle'); cues.push(['middle', Date.now()]) } },
+    { id: 'b', run: async () => { cues.push(['b', Date.now()]) } },
+  ], [{ id: 'timed', audio: '/demo-audio/timed.mp3', caption: 'timed caption', covers: ['a', 'b'], cues: [
+    { at: 0, action: 'a' }, { at: 0.5, action: 'middle' }, { at: 0.75, action: 'b' },
+  ] }], { audioFactory: (src) => new MockAudio(src) })
+  const done = runner.start()
+  await until(() => cues.some(([name]) => name === 'b'))
+  MockAudio.instances[0].end()
+  await done
+  const timeOf = (name) => cues.find(([cue]) => cue === name)[1]
+  assert.ok(timeOf('middle') - timeOf('a') >= 40)
+  assert.ok(timeOf('b') - timeOf('a') >= 65)
+  MockAudio.duration = 2
+})
+
+test('missing audio scales cue points to the caption timer fallback', async () => {
+  MockAudio.instances = []
+  MockAudio.failFiles = new Set(['/demo-audio/fallback-cues.mp3'])
+  const cues = []
+  const originalWarn = console.warn
+  console.warn = () => {}
+  try {
+    const runner = createTourRunner([
+      { id: 'a', run: async ({ waitForCue }) => { cues.push(['a', Date.now()]); await waitForCue('late'); cues.push(['late', Date.now()]) } },
+    ], [{ id: 'fallback-cues', audio: '/demo-audio/fallback-cues.mp3', caption: 'fallback', covers: ['a'], cues: [
+      { at: 0, action: 'a' }, { at: 0.6, action: 'late' },
+    ] }], { audioFactory: (src) => new MockAudio(src), fallbackMs: () => 100 })
+    await runner.start()
+  } finally {
+    console.warn = originalWarn
+    MockAudio.failFiles = new Set()
+  }
+  assert.ok(cues.find(([name]) => name === 'late')[1] - cues.find(([name]) => name === 'a')[1] >= 45)
+})
+
+test('sample How this ran rows are illustrative and never mutate the real session log', () => {
+  const before = getSessionLog()
+  const sample = createSampleSession(1_800_000_000_000)
+  assert.equal(sample.onDeviceCount, 1)
+  assert.equal(sample.cloudCount, 0)
+  assert.equal(sample.cloudAvoidedCount, 2)
+  assert.match(sample.requests.find((request) => request.path === 'cloud-preview').outcome, /declined/)
+  assert.deepEqual(getSessionLog(), before)
+})
+
 test('tour wiring contains no AI model or external-fetch calls', async () => {
   const source = await readFile(new URL('../src/demo/tour.js', import.meta.url), 'utf8')
   assert.doesNotMatch(source, /\b(fetch|runPrompt|generateContent|speechSynthesis)\b/)
   assert.match(source, /sample-result/)
-  assert.match(source, /await waitForNarration\(\)[\s\S]*?await click\('preview-cancel'\)[\s\S]*?Nothing was sent/)
+  assert.match(source, /await waitForCue\('show-preview'\)[\s\S]*?await waitForCue\('focus-name'\)[\s\S]*?await waitForCue\('focus-number'\)[\s\S]*?await waitForCue\('cancel-preview'\)/)
   assert.match(source, /bar\.classList\.add\('recording-active'\)/)
+  assert.match(source, /finalHoldMs: recording \? 2000 : 0/)
+  assert.doesNotMatch(source, /click\('export-(?:json|csv)'\)/)
+  assert.match(source, /Demo export preview ready\. No file was downloaded\./)
+  assert.match(source, /typeAcrossDuration\('note-input'/)
+  assert.match(source, /id: 'b'[\s\S]*?click\('sample-result'\)/)
+  assert.match(source, /\.cloud-preview mark/)
+  assert.match(source, /focusPreviewPlaceholder\(placeholders\[0\]\)[\s\S]*?focusPreviewPlaceholder\(placeholders\[1\]\)/)
+  assert.match(source, /tabtidy:sample-session/)
   const styles = await readFile(new URL('../src/styles/app.css', import.meta.url), 'utf8')
   assert.match(styles, /\.demo-tour-bar\.recording-mode\.recording-active \.demo-tour-controls \{ display: none; \}/)
-  assert.match(source, /finalHoldMs: recording \? 2000 : 0/)
+  const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8')
+  assert.match(main, /demoSampleSessionActive \? createSampleSession\(\) : getSessionLog\(\)/)
 })

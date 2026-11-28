@@ -179,15 +179,17 @@ export function createTourRunner(steps, blocks, {
         active = true
         if (failed) { startFallback('preload error'); return }
         const playActual = () => {
-          if (failed || mediaResolved) return
+          if (failed || mediaResolved || paused) return
           audio.muted = muted
           try {
             const result = audio.play()
             result?.catch?.((error) => startFallback(error))
           } catch (error) { startFallback(error) }
         }
-        if (primingPromise) primingPromise.then(playActual)
-        else playActual()
+        durationReady.then(() => {
+          if (primingPromise) primingPromise.then(playActual)
+          else playActual()
+        })
       },
       pause() { audio?.pause?.(); fallbackTimer?.pause() },
       resume() {
@@ -236,22 +238,25 @@ export function createTourRunner(steps, blocks, {
 
   const abortActionDelays = () => { for (const delay of [...pendingDelays]) delay.cancel() }
 
-  const completeActions = async (group, groupIndex, playback) => {
+  const completeActions = async (group, groupIndex, playback, blockStartedElapsed) => {
     const durationMs = await playback.durationReady
-    const slotMs = durationMs / Math.max(1, group.steps.length)
+    const cueFractions = new Map((group.cues ?? []).map(({ action, at }) => [action, Math.max(0, Math.min(1, Number(at) || 0))]))
+    if (!group.cues?.length) group.steps.forEach((step, index) => cueFractions.set(step.id, index / Math.max(1, group.steps.length)))
+    const waitForCue = async (action) => {
+      if (!cueFractions.has(action)) throw new Error(`Missing narration cue for ${action}`)
+      const cueElapsedMs = durationMs * cueFractions.get(action)
+      const elapsedMs = now() - startedAt - pausedMs - (paused ? now() - pauseAt : 0) - blockStartedElapsed
+      if (cueElapsedMs > elapsedMs) await wait(cueElapsedMs - elapsedMs)
+    }
     for (let stepIndex = 0; stepIndex < group.steps.length; stepIndex += 1) {
       if (stopped || skipRequested) throw abortError()
       const step = group.steps[stepIndex]
+      await waitForCue(step.id)
       onStep(step, stepIndex, group.steps.length, groupIndex)
-      const stepStarted = now()
-      try { await step.run?.({ wait, waitForNarration: () => playback.done }) }
+      try { await step.run?.({ wait, waitForNarration: () => playback.done, waitForCue, durationMs }) }
       catch (error) {
         if (error?.name === 'AbortError') throw error
         console.warn(`Demo tour step ${step.id} skipped:`, error)
-      }
-      if (stepIndex < group.steps.length - 1) {
-        const gap = slotMs - (now() - stepStarted)
-        if (gap > 0) await wait(gap)
       }
     }
   }
@@ -273,11 +278,12 @@ export function createTourRunner(steps, blocks, {
             skipRequested = false
             const group = groups[index]
             currentPlayback = ensurePrepared(index)
+            const blockStartedElapsed = now() - startedAt - pausedMs - (paused ? now() - pauseAt : 0)
             onBlock(group, index, groups.length)
             currentPlayback?.start()
             ensurePrepared(index + 1) // preload the following same-origin audio while this block plays
             try {
-              await Promise.all([completeActions(group, index, currentPlayback), currentPlayback.done])
+              await Promise.all([completeActions(group, index, currentPlayback, blockStartedElapsed), currentPlayback.done])
             } catch (error) {
               currentPlayback?.stop()
               if (error?.name !== 'AbortError') console.warn(`Demo narration block ${group.id} skipped:`, error)

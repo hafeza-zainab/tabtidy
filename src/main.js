@@ -120,7 +120,7 @@ function bindViewActions(route) {
       testButton.disabled = true
       result.textContent = 'Contacting Gemini…'
       try {
-        const response = await runPrompt({ prompt: 'Reply with OK', mode: 'ONLY_IN_CLOUD' })
+        const response = await runPrompt({ prompt: 'Reply with OK', mode: 'ONLY_IN_CLOUD', onRetry: () => { result.textContent = 'The cloud model is busy, retrying...' } })
         result.textContent = `${response.text} (${response.source}, ${response.ms} ms)`
         showToast('Gemini replied successfully.', 'success')
       } catch (error) {
@@ -174,7 +174,7 @@ function renderAIDetails() {
     </div>
     <p class="muted privacy-note">${demoSampleSessionActive ? 'These sample rows are separate from the real session log and are never recorded as AI requests.' : 'Customer names are masked before any cloud call. Request text is not stored in this session log.'}</p>
     <h3>Last 10 requests</h3>
-    ${stats.requests.length ? `<ol class="ai-request-list">${stats.requests.map((request) => `<li><span>${escapeHTML(request.path.replaceAll('-', ' '))}</span><time>${escapeHTML(new Date(request.at).toLocaleTimeString())}</time><small>${escapeHTML(request.outcome)} · ${request.ms} ms</small></li>`).join('')}</ol>` : '<p class="muted">No AI requests recorded in this session.</p>'}
+    ${stats.requests.length ? `<ol class="ai-request-list">${stats.requests.map((request) => `<li><span>${escapeHTML(request.path === 'cloud-retry' ? 'cloud (retry)' : request.path === 'cloud-backup' ? 'cloud (backup model)' : request.path.replaceAll('-', ' '))}</span><time>${escapeHTML(new Date(request.at).toLocaleTimeString())}</time><small>${escapeHTML(request.outcome)} · ${request.ms} ms</small></li>`).join('')}</ol>` : '<p class="muted">No AI requests recorded in this session.</p>'}
   `
 }
 

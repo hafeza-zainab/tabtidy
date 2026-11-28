@@ -5,6 +5,8 @@ import { requireAppCheckForMode } from './appCheckGate.js'
 import { getSettings } from '../ledger/store.js'
 import { recordAIRequest, recordCloudAvoided } from './sessionLog.js'
 import { routeForPrivacy } from './privateRouting.js'
+import { AI_CLOUD_MODELS } from './modelConfig.js'
+import { callCloudWithResilience } from './cloudResilience.js'
 
 export { toAIErrorMessage } from './errors.js'
 
@@ -15,7 +17,7 @@ export const INFERENCE_MODES = Object.freeze({
   ONLY_IN_CLOUD: InferenceMode.ONLY_IN_CLOUD,
 })
 
-export const AI_CLOUD_MODEL = 'gemini-3.8-flash'
+export const AI_CLOUD_MODEL = AI_CLOUD_MODELS.primary
 
 const modelCache = new Map()
 const deviceInitializations = new WeakMap()
@@ -49,22 +51,22 @@ export function onAIStatusChange(listener) {
   return () => statusListeners.delete(listener)
 }
 
-function modelKey(mode, schema) {
+function modelKey(mode, schema, cloudModel) {
   let schemaKey = ''
   if (schema !== undefined) {
     try { schemaKey = JSON.stringify(schema) } catch { schemaKey = String(schema) }
   }
-  return `${mode}:${schemaKey}`
+  return `${mode}:${schemaKey}:${cloudModel}`
 }
 
-export function createModel(mode = InferenceMode.PREFER_ON_DEVICE, schema) {
+export function createModel(mode = InferenceMode.PREFER_ON_DEVICE, schema, cloudModel = AI_CLOUD_MODELS.primary) {
   const resolvedMode = resolveMode(mode)
-  const key = modelKey(resolvedMode, schema)
+  const key = modelKey(resolvedMode, schema, cloudModel)
   if (modelCache.has(key)) return modelCache.get(key)
 
   const options = {
     mode: resolvedMode,
-    inCloudParams: { model: AI_CLOUD_MODEL },
+    inCloudParams: { model: cloudModel },
     onDeviceParams: {
       createOptions: {
         expectedInputs: [{ type: 'text', languages: ['en'] }],
@@ -133,7 +135,7 @@ function responseSource(response, mode) {
   throw new Error('Firebase AI Logic did not report whether this response used the device or cloud model.')
 }
 
-export async function runPrompt({ prompt, mode = InferenceMode.PREFER_ON_DEVICE, schema, onProgress } = {}) {
+export async function runPrompt({ prompt, mode = InferenceMode.PREFER_ON_DEVICE, schema, onProgress, onRetry } = {}) {
   if (typeof prompt !== 'string' || !prompt.trim()) throw new TypeError('A non-empty prompt is required.')
   const requestedMode = resolveMode(mode)
   const privateMode = getSettings().privateMode === true
@@ -150,6 +152,7 @@ export async function runPrompt({ prompt, mode = InferenceMode.PREFER_ON_DEVICE,
   }
   let resolvedMode = routing.mode
   const startedAt = performance.now()
+  let cloudAttemptsLogged = false
 
   try {
     resolvedMode = await requireAppCheckForMode(resolvedMode, {
@@ -157,6 +160,29 @@ export async function runPrompt({ prompt, mode = InferenceMode.PREFER_ON_DEVICE,
       preferOnDevice: InferenceMode.PREFER_ON_DEVICE,
       ensureToken: ensureAppCheckToken,
     })
+    if (resolvedMode === InferenceMode.ONLY_IN_CLOUD) {
+      cloudAttemptsLogged = true
+      const cloudResponse = await callCloudWithResilience({
+        primaryModel: AI_CLOUD_MODELS.primary,
+        backupModel: AI_CLOUD_MODELS.backup,
+        callModel: (cloudModel) => createModel(resolvedMode, schema, cloudModel).generateContent(prompt),
+        onRetry,
+        onAttempt: ({ path, model, outcome, detail, ms }) => recordAIRequest({
+          path,
+          requestedMode: String(requestedMode),
+          ms,
+          outcome,
+          detail: [model, detail].filter(Boolean).join(': '),
+        }),
+      })
+      const source = responseSource(cloudResponse.result.response, resolvedMode)
+      return {
+        text: cloudResponse.result.response.text(),
+        source,
+        ms: Math.round(performance.now() - startedAt),
+      }
+    }
+
     const model = createModel(resolvedMode, schema)
     if (resolvedMode !== InferenceMode.ONLY_IN_CLOUD) {
       const initialization = startDeviceInitialization(model, onProgress)
@@ -174,7 +200,7 @@ export async function runPrompt({ prompt, mode = InferenceMode.PREFER_ON_DEVICE,
       ms: Math.round(performance.now() - startedAt),
     }
   } catch (error) {
-    if (error?.code !== 'ai/private-mode-blocked') {
+    if (error?.code !== 'ai/private-mode-blocked' && !cloudAttemptsLogged) {
       const path = resolvedMode === InferenceMode.ONLY_ON_DEVICE ? 'on-device' : resolvedMode === InferenceMode.ONLY_IN_CLOUD ? 'cloud' : 'unknown'
       recordAIRequest({ path, requestedMode: String(requestedMode), ms: performance.now() - startedAt, outcome: 'error', detail: error?.code ?? 'Request failed' })
     }

@@ -137,7 +137,7 @@ export function bindDevView(root) {
       button.disabled = true
       result.textContent = 'Request in progress…'
       try {
-        const response = await runPrompt({ prompt, mode: button.dataset.mode })
+        const response = await runPrompt({ prompt, mode: button.dataset.mode, onRetry: () => { result.textContent = 'The cloud model is busy, retrying...' } })
         result.textContent = `${response.text} · ${response.source} · ${response.ms} ms`
       } catch (error) {
         result.textContent = toAIErrorMessage(error)

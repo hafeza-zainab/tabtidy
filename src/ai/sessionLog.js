@@ -28,7 +28,7 @@ export function getSessionLog() {
     ? Math.round(items.reduce((sum, request) => sum + request.ms, 0) / items.length)
     : null
   const onDevice = countPath('on-device')
-  const cloud = countPath('cloud')
+  const cloud = requests.filter((request) => ['cloud', 'cloud-retry', 'cloud-backup'].includes(request.path))
   return {
     onDeviceCount: onDevice.length,
     cloudCount: cloud.length,

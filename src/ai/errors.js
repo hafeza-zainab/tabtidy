@@ -11,7 +11,7 @@ export function getAIErrorStatus(error) {
     const status = Number(value)
     if (Number.isInteger(status)) return status
   }
-  const match = `${error?.code ?? ''} ${error?.message ?? ''}`.match(/\b(401|403|429)\b/)
+  const match = `${error?.code ?? ''} ${error?.message ?? ''}`.match(/\b(401|403|429|500|503)\b/)
   return match ? Number(match[1]) : null
 }
 
@@ -20,6 +20,9 @@ export function toAIErrorMessage(error) {
   const code = String(error?.code ?? '')
   const status = getAIErrorStatus(error)
 
+  if (code === 'ai/cloud-busy') {
+    return 'The cloud model is busy right now. Your data is safe and everything else still works. Try again in a few minutes, or use Private mode.'
+  }
   if (/app[-\s]*check|attestation|debug token/i.test(`${code} ${message}`)) {
     return 'App Check rejected or could not provide a valid token. Cloud AI needs a valid token; check this web app’s App Check provider and registration, then reload and try again. Local records and other views remain available.'
   }

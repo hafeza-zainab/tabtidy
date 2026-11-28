@@ -34,7 +34,7 @@ function topItemsRows(items, metric) {
   `).join('')
 }
 
-export async function writeAggregateSummary(reports, { requestCloudApproval, runModel, privateMode = false }) {
+export async function writeAggregateSummary(reports, { requestCloudApproval, runModel, privateMode = false, onRetry }) {
   if (privateMode) {
     recordCloudAvoided('Private mode blocked the Reports summary.')
     return { blocked: true }
@@ -48,7 +48,7 @@ export async function writeAggregateSummary(reports, { requestCloudApproval, run
     recordCloudAvoided('Reports summary declined at the privacy preview.')
     return { cancelled: true }
   }
-  return runModel({ prompt, mode: 'ONLY_IN_CLOUD' })
+  return runModel({ prompt, mode: 'ONLY_IN_CLOUD', onRetry })
 }
 
 export function renderReportsView() {
@@ -106,7 +106,12 @@ export function bindReportsView(root, { runModel, requestCloudApproval }) {
     button.disabled = true
     result.textContent = 'Waiting for your privacy preview…'
     try {
-      const response = await writeAggregateSummary(reports, { requestCloudApproval, runModel, privateMode: settings.privateMode })
+      const response = await writeAggregateSummary(reports, {
+        requestCloudApproval,
+        runModel,
+        privateMode: settings.privateMode,
+        onRetry: () => { result.textContent = 'The cloud model is busy, retrying...' },
+      })
       if (response.blocked) {
         result.textContent = 'Private mode is on. No cloud request was sent.'
         return

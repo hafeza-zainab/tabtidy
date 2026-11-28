@@ -209,6 +209,7 @@ export function bindLogView(root, { runModel, requestCloudApproval, showToast })
           runModel: (request) => runModel({
             ...request,
             onProgress: (progress) => { status.textContent = `Preparing the on-device model: ${Math.round(progress * 100)}%` },
+            onRetry: () => { status.textContent = 'The cloud model is busy, retrying...' },
           }),
           onCloudPreview: requestCloudApproval,
           privateMode: settings.privateMode,

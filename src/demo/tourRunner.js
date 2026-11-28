@@ -244,7 +244,7 @@ export function createTourRunner(steps, blocks, {
       const step = group.steps[stepIndex]
       onStep(step, stepIndex, group.steps.length, groupIndex)
       const stepStarted = now()
-      try { await step.run?.({ wait }) }
+      try { await step.run?.({ wait, waitForNarration: () => playback.done }) }
       catch (error) {
         if (error?.name === 'AbortError') throw error
         console.warn(`Demo tour step ${step.id} skipped:`, error)

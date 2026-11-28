@@ -4,6 +4,7 @@ import { access, readFile, readdir } from 'node:fs/promises'
 import { beginDemoBackup, recoverInterruptedDemo, DEMO_BACKUP_KEY, DEMO_IN_PROGRESS_KEY } from '../src/demo/tourStorage.js'
 import { createTourRunner, estimateNarrationMs } from '../src/demo/tourRunner.js'
 import { narration } from '../src/demo/narration.js'
+import { formatTourStepTitle } from '../src/demo/tour.js'
 
 function memoryStorage(initial = {}) {
   const values = new Map(Object.entries(initial))
@@ -170,8 +171,44 @@ test('pause/resume, skip, stop, mute, and volume control mocked audio', async ()
   assert.ok(MockAudio.instances.every((audio) => audio.paused))
 })
 
+test('recording headings omit narration counters while normal tour headings retain them', () => {
+  const step = { id: 'd', title: 'You decide what leaves' }
+  assert.equal(formatTourStepTitle(step, 3, true), 'D · You decide what leaves')
+  assert.equal(formatTourStepTitle(step, 3), 'D · You decide what leaves · narration 4 of 9')
+})
+
+test('tour runner keeps a privacy preview action pending until narration ends', async () => {
+  MockAudio.instances = []
+  let previewVisible = false
+  let cancelled = false
+  const runner = createTourRunner([
+    { id: 'd', run: async ({ waitForNarration }) => {
+      previewVisible = true
+      await waitForNarration()
+      cancelled = true
+      previewVisible = false
+    } },
+  ], [{ id: 'privacy', audio: '/demo-audio/privacy.mp3', caption: 'privacy caption', covers: ['d'] }], {
+    audioFactory: (src) => new MockAudio(src),
+  })
+  const done = runner.start()
+  await until(() => MockAudio.instances[0]?.playCount && previewVisible)
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(previewVisible, true)
+  assert.equal(cancelled, false)
+  MockAudio.instances[0].end()
+  await done
+  assert.equal(cancelled, true)
+  assert.equal(previewVisible, false)
+})
+
 test('tour wiring contains no AI model or external-fetch calls', async () => {
   const source = await readFile(new URL('../src/demo/tour.js', import.meta.url), 'utf8')
   assert.doesNotMatch(source, /\b(fetch|runPrompt|generateContent|speechSynthesis)\b/)
   assert.match(source, /sample-result/)
+  assert.match(source, /await waitForNarration\(\)[\s\S]*?await click\('preview-cancel'\)[\s\S]*?Nothing was sent/)
+  assert.match(source, /bar\.classList\.add\('recording-active'\)/)
+  const styles = await readFile(new URL('../src/styles/app.css', import.meta.url), 'utf8')
+  assert.match(styles, /\.demo-tour-bar\.recording-mode\.recording-active \.demo-tour-controls \{ display: none; \}/)
+  assert.match(source, /finalHoldMs: recording \? 2000 : 0/)
 })

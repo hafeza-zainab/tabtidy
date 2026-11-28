@@ -110,6 +110,11 @@ function rememberMute(value) {
   try { localStorage.setItem(MUTE_CHOICE_KEY, String(Boolean(value))) } catch { /* captions still provide the full tour */ }
 }
 
+export function formatTourStepTitle(step, blockIndex, recording = false) {
+  const heading = `${step.id.toUpperCase()} · ${step.title}`
+  return recording ? heading : `${heading} · narration ${blockIndex + 1} of ${narration.length}`
+}
+
 export async function startDemoTour({ muted = getRememberedMute(), recording = false } = {}) {
   if (active) return
   active = true
@@ -131,14 +136,18 @@ export async function startDemoTour({ muted = getRememberedMute(), recording = f
     { id: 'a', title: 'Private by design', run: async () => { await go('log'); await prepareNoteForReview('Sold 3 candles to Maria, $36, she will pay Friday') } },
     { id: 'b', title: 'Log a sale', run: async () => { await confirmPreparedNote(4500) } },
     { id: 'c', title: 'Payments and currencies', run: async () => { await savePreparedNote('Payment received from Maria, $12'); await savePreparedNote('Sold two planners to Anika Rao, EUR 48') } },
-    { id: 'd', title: 'You decide what leaves', run: async () => {
+    { id: 'd', title: 'You decide what leaves', run: async ({ waitForNarration, wait }) => {
       const note = 'Sold an item to Zoe Rivera, call 415-555-0198'
       await typeInto('note-input', note)
       const redacted = prepareCloudRetry(note, [])
       const result = new Promise((resolve) => window.dispatchEvent(new CustomEvent('tabtidy:demo-preview', { detail: { preview: { text: redacted.note, reasons: ['Prepared demo preview. No request will be sent.'] }, resolve } })))
-      await pause(300)
-      await click('preview-cancel')
-      await result
+      await waitForNarration()
+      if (target('preview-cancel')) {
+        await click('preview-cancel')
+        await result
+        bar.querySelector('[data-tour-caption]').textContent = 'Nothing was sent.'
+        await wait(1200)
+      }
     } },
     { id: 'e', title: 'Ledger details', run: async () => {
       await go('ledger')
@@ -190,13 +199,13 @@ export async function startDemoTour({ muted = getRememberedMute(), recording = f
     devMode: import.meta.env.DEV,
     onBlock: (block, index, total) => {
       bar.querySelector('[data-tour-caption]').textContent = block.caption
-      bar.querySelector('[data-tour-title]').textContent = `Narration ${index + 1} of ${total}`
+      bar.querySelector('[data-tour-title]').textContent = recording ? '' : `Narration ${index + 1} of ${total}`
       const percent = Math.round((index / total) * 100)
       bar.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', String(percent))
       bar.querySelector('[data-tour-progress]').style.width = `${percent}%`
     },
     onStep: (step, _stepIndex, _count, blockIndex) => {
-      bar.querySelector('[data-tour-title]').textContent = `${String.fromCharCode(65 + steps.findIndex((item) => item.id === step.id)).toUpperCase()} · ${step.title} · narration ${blockIndex + 1} of ${narration.length}`
+      bar.querySelector('[data-tour-title]').textContent = formatTourStepTitle(step, blockIndex, recording)
     },
     onElapsed: (elapsed) => {
       const seconds = Math.floor(elapsed / 1000)
@@ -253,6 +262,7 @@ export async function startDemoTour({ muted = getRememberedMute(), recording = f
       bar.querySelector('[data-tour-caption]').textContent = `Starting in ${seconds}…`
       try { await pause(1000) } catch { break }
     }
+    bar.classList.add('recording-active')
   }
   const finish = runner.start()
   finish.finally(() => window.removeEventListener('keydown', onKey))
